@@ -67,6 +67,29 @@ For rich navigation menu rows, use a clickable `div` with an icon badge:
 </div>
 ```
 
+### 2.4 Web Engine Contract (Danphe-Web)
+The web engine (`DolphinWebEngine`) resolves icons from the framework-level
+asset `runtime/android/danphe_icons.json` (560 entries; fallback chain:
+`runtime/android/` → `icons/` → `src/web/assets/`). Apps never copy icon files.
+Supported forms:
+
+- **String name (primary):** `<icon name="home" size={16} />` — snake_case names
+  from the catalog below. `size` is pixels (default 28). `className`/`style`
+  are accepted; color follows `currentColor`.
+- **Int id:** `<icon name={5} />` and `<icon name="5" />` resolve by the JSON
+  `id` field. Unknown int ids render an empty sized span (no broken glyph).
+- **Value buckets:** `<icon value={5} size={20} />` maps a number to a level
+  icon (battery family by default when `name` is omitted): battery
+  100/75/50/25/`battery_critical`; wifi (with `name="wifi"`) full/med/low/off.
+  Generic families use `name_100/75/50/25/0` suffix steps when present.
+- **Live swap:** `<icon name="battery" rx="battery" value={100} size={14} />` —
+  `value` is only the initial level; `rx` binds the register and the icon
+  swaps automatically when the register value changes (battery/wifi level
+  paths are embedded for client-side swap).
+- **Fallback:** unknown string names fall back to FontAwesome
+  (`<i class="fa-solid fa-...">`, CDN in page head). Danphe names always win
+  and render offline as inline SVG.
+
 ---
 
 ## 3. STYLING: SIZING, COLORS & TAILWIND TOKENS
@@ -167,3 +190,11 @@ In `ButtonBuilder.kt`, compound drawables are managed as follows:
   2. Ensure the parent container is not applying `w-0` or `h-0` layout parameters.
 - **Icon Sizing Too Large:**  
   Verify that `IconBuilder.kt` does not have a hardcoded `minimumWidth = 32dp`. Sizing should adhere strictly to the CSS `w-X h-X` classes.
+- **Web: empty icon space:** unknown int ids render an empty span by design —
+  check the id exists in `danphe_icons.json` (0-based `id` field).
+- **Web: FontAwesome glyph instead of Danphe icon:** the name is not in the
+  Danphe set, so the engine fell back to FontAwesome (needs internet). Use a
+  snake_case Danphe name for offline rendering.
+- **Web: battery/wifi icon not changing live:** bind the register with
+  `rx="battery"` (the `value=` prop only sets the initial bucket) and verify
+  the server `tx()` patch reaches the client over SSE.

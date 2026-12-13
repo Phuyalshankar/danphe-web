@@ -72,42 +72,22 @@ my-danphe-app/
 
 - **Zero React Overhead:** कुनै `useState`, `useEffect`, वा स्टेल क्लोजर (Stale Closures) को झन्झट छैन।
 - **Direct Real-DOM Mutations:** भर्चुअल DOM डिफिङ बिना `< 1 µs` भित्र सिधै वास्तविक DOM नोड अद्यावधिक हुन्छ।
-- **Ultra Lightweight:** पूर्ण क्लाइन्ट रनटाइम बन्डल केवल **~५-६ KB (gzipped)** (रियाक्ट भन्दा २५ गुणा हल्का)।
-- **Enterprise-Grade Security:** १ एमबी बडी सुरक्षा, SSRF क्लाउड मेटाडाटा ब्लक, र रिसोर्स लिक रोक्न १०,००० रजिस्टर क्याप।
+- **Ultra Lightweight:** npm package ~**३.३ MB**, core `src/` ~१.३ MB, demo page gzip ~३१ KB, native `.dolp` ~९ KB — toolchain-heavy framework हरू भन्दा दर्जनौं गुणा हल्का।
+- **Enterprise-Grade Security:** १ MB action / २५ MB upload limit, upload allowlist, path-traversal guard, SSE cleanup, १०,००० register cap, optional token auth (`DANPHE_AUTH_TOKEN`) + CORS env (`DANPHE_CORS_ORIGIN`), gzip compression। विवरण: [docs/08_DEV_SERVER_SECURITY_AND_OPS.md](./docs/08_DEV_SERVER_SECURITY_AND_OPS.md)
 - **Hardware-First Communicator:** भौतिक सिरियल पोर्ट, टिसीपी रिले, र वेब ब्राउजर बीच सिधै सिङ्क।
 
 ---
 
-## 📦 ब्राउजरमा बिना बिल्ड चलाउन (Zero-Build CDN / Script Tag)
+## 📦 ब्राउजरमा चलाउन (DevServer / npm)
 
-```html
-<!DOCTYPE html>
-<html>
-<head>
-  <script src="https://cdn.jsdelivr.net/npm/danphe-web/dist/danphe-web.standalone.js"></script>
-</head>
-<body>
-  <div id="app"></div>
+हालको package मा standalone browser bundle (`danphe-web.standalone.js`) समावेश छैन — आधिकारिक web workflow DevServer मार्फत हो:
 
-  <script>
-    const { h, render, reg } = window.DanpheWeb;
-
-    // १-लाइन रियाक्टिभ स्टेट
-    const form = reg('form:: name, email');
-
-    function App() {
-      return h('div', { class: 'filled primary md glow motion' },
-        h('h2', {}, 'नमस्ते डाँफे-वेब! 🦚'),
-        h('input', { class: 'filled neutral md', rx: 'form::name', placeholder: 'तपाईंको नाम' }),
-        h('div', {}, () => `लाइभ नाम: ${form.name}`)
-      );
-    }
-
-    render(h(App), '#app');
-  </script>
-</body>
-</html>
+```bash
+npm run dev        # http://localhost:7080 (demo server.js)
+danphe dev         # http://localhost:9090 (CLI default)
 ```
+
+SSR, register routing, gzip र HotPatch watcher सहितको पूर्ण विवरणका लागि [docs/01_GETTING_STARTED.md](./docs/01_GETTING_STARTED.md) र [docs/08_DEV_SERVER_SECURITY_AND_OPS.md](./docs/08_DEV_SERVER_SECURITY_AND_OPS.md) हेर्नुहोस्।
 
 ---
 
@@ -117,7 +97,13 @@ my-danphe-app/
 
 ```bash
 # सबै टेस्टहरू चलाउन:
+npm test                                          # मुख्य pipeline suite (JSX -> Web/Android/LVGL)
 node test/run_all.js
+node test/test_devserver_hardening.js             # security, auth, gzip, SSR
+node test/test_client_bundle.js                   # client updateDOM/SSE contract
+node test/test_icon_value_bucket.js               # icon buckets + int ids
+node test/test_titandb_support.js                 # CRUD, WAL, compaction
+node test/test_thirdparty_db.js                   # SQLite/Mongo/PG/MySQL adapters
 node test/test_communicator_server.js
 node test/test_modular_lexer_parser.js
 node test/test_titan_tcp_relay.js

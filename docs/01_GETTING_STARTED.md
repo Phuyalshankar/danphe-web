@@ -65,6 +65,11 @@ danphe dev
 * 🌐 **वेब एप पूर्वावलोकन (Web App Preview):** `http://localhost:7080`
 * ⚡ **सिरियल कम्युनिकेटर रिले:** `http://localhost:7081` (TCP) / `/bus/stream` (SSE)
 
+वैकल्पिक रूपमा `danphe dev` ले CLI default ports (HTTP 9090 / TCP 9091) प्रयोग गर्छ।
+
+* 🔐 **Security/Ops env:** `DANPHE_AUTH_TOKEN` (optional token auth), `DANPHE_CORS_ORIGIN`, `DANPHE_DOLPHIN_CSS_PATH`, `DANPHE_TITAN_BUS_PATH` — पूरा विवरण, gzip, SSR fallback र production checklist: [08_DEV_SERVER_SECURITY_AND_OPS.md](./08_DEV_SERVER_SECURITY_AND_OPS.md)
+* 🗜️ **Gzip:** HTML/CSS responses `Accept-Encoding: gzip` अनुसार gzip हुन्छन् (demo page ~173 KB raw → ~31 KB wire)।
+
 ---
 
 ## ५. प्रमाणित फारम र क्यारियर स्लट उदाहरण (Verified Form Submission)
