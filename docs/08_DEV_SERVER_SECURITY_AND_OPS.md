@@ -140,6 +140,24 @@ RTU over USB serial (e.g. an ESP8266 NodeMCU slave — firmware in
 `{"type":"rtu","portPath":"COM4","baudRate":9600}` (requires the optional
 `serialport` dependency: `npm install serialport`).
 
+## Attaching other protocol gateways (HL7, MQTT, CAN, custom)
+
+Protocol gateways attach to the Titan-Bus register model — the core
+framework never changes per protocol:
+
+- **In-process gateway module** (loaded from project `server.js` /
+  `app.logic.js`): call `server.publishRegister(reg, value)`. Numeric regs
+  broadcast to TCP devices + web (`register` patch, int16-rounded on the
+  wire); named keys (e.g. `hl7.patient.name`) go to web state + device
+  `PATCH_STATE`. Floats/strings belong on named keys.
+- **Out-of-process gateway** (another language/machine): connect as a
+  Titan-Bus TCP device (SISO frames to the TCP port) or POST actions to
+  `/action` handled in `app.logic.js`.
+
+New protocol = new gateway module only. Modbus is the built-in example
+(`src/protocol/ModbusBridge.js`); HL7/CAN/MQTT gateways follow the same
+publish-to-register contract.
+
 ## Verification commands
 
 ```bash

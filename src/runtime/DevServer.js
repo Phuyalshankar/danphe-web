@@ -421,6 +421,20 @@ class DevServer extends EventEmitter {
         this._pushSse(JSON.stringify({ type: 'register', reg: targetReg, val: targetVal }));
     }
 
+    // 🌐 Gateway attach point: publish one value into the Titan-Bus register model.
+    // Numeric regs go to TCP devices + web (register patch, int16-rounded for the wire);
+    // named keys go to web state + device PATCH_STATE. External protocol gateways
+    // (HL7, MQTT, CAN, custom serial, ...) call ONLY this method — the core
+    // framework never changes per protocol.
+    publishRegister(reg, val) {
+        const isNumeric = (typeof reg === 'number') || (typeof reg === 'string' && reg.trim() !== '' && !isNaN(Number(reg)));
+        if (isNumeric) {
+            this.broadcastRegister(Number(reg), Math.round(Number(val)) || 0);
+        } else {
+            this.patchState(null, reg, val);
+        }
+    }
+
     async start() {
         this.server.start();
         this._startUDPDiscovery();
