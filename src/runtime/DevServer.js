@@ -29,26 +29,18 @@ let EverestBus = null;
 let REG = {};
 
 try {
-    const tb = require('D:/titan-bus');
+    const tb = require(process.env.DANPHE_TITAN_BUS_PATH || 'titan-bus');
     TitanBus = tb.TitanBus;
     TitanMicroBusEngine = tb.TitanMicroBusEngine;
     TitanDeclarative = tb.TitanDeclarative;
     EverestBus = tb.EverestBus || tb.TitanBus;
-} catch (e) {
+} catch (_) {
     try {
-        const tb = require('titan-bus');
-        TitanBus = tb.TitanBus;
-        TitanMicroBusEngine = tb.TitanMicroBusEngine;
-        TitanDeclarative = tb.TitanDeclarative;
-        EverestBus = tb.EverestBus || tb.TitanBus;
-    } catch (_) {
-        try {
-            const busMod = require('../bus');
-            EverestBus = busMod.EverestBus;
-            TitanBus = busMod.EverestBus;
-            REG = busMod.REG || {};
-        } catch (_) {}
-    }
+        const busMod = require('../bus');
+        EverestBus = busMod.EverestBus;
+        TitanBus = busMod.EverestBus;
+        REG = busMod.REG || {};
+    } catch (_) {}
 }
 
 class DolphinServer extends EventEmitter {
@@ -768,13 +760,13 @@ class DevServer extends EventEmitter {
 
             const cleanUrl = decodeURIComponent(url);
 
-            // 🐬 0. Direct DolphinCSS Desktop Live Development Highway (Priority: Desktop > Local > NPM)
+            // 🐬 0. Direct DolphinCSS Live Development Highway (Priority: Env > Local > NPM)
             if (cleanUrl === '/dolphincss.css' || cleanUrl === '/dolphin-css.css' || cleanUrl === '/assets/cdn/dolphin-css.css' || cleanUrl.startsWith('/node_modules/dolphincss/')) {
                 let dolphinCssPath = null;
                 // १. पहिलो प्राथमिकता: सिधै डेस्कटप स्रोतबाट प्रत्यक्ष लोड (Live Desktop Source)
-                const desktopPath = 'C:\\Users\\USER\\Desktop\\dolphincss\\dolphincss\\dolphin-css.css';
-                if (fs.existsSync(desktopPath)) {
-                    dolphinCssPath = desktopPath;
+                const envCssPath = process.env.DANPHE_DOLPHIN_CSS_PATH || '';
+                if (envCssPath && fs.existsSync(envCssPath)) {
+                    dolphinCssPath = envCssPath;
                 }
                 // २. दोस्रो प्राथमिकता: स्थानीय node_modules
                 if (!dolphinCssPath || !fs.existsSync(dolphinCssPath)) {

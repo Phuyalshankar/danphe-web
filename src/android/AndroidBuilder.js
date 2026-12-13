@@ -271,9 +271,19 @@ task clean(type: Delete) { delete rootProject.buildDir }
         }
 
         const nativeDir = path.resolve(__dirname, '../../native').replace(/\\/g, '/');
-        const ndkDir = 'C:/Users/USER/AppData/Local/Android/Sdk/ndk/25.1.8937393';
-        const cmakeDir = 'C:/Users/USER/AppData/Local/Android/Sdk/cmake/3.22.1';
-        this._write('local.properties', `sdk.dir=${this.androidHome.replace(/\\/g, '/')}\nndk.dir=${ndkDir}\ncmake.dir=${cmakeDir}\n`);
+        const sdkRoot = this.androidHome.replace(/\\/g, '/');
+        const latestSub = (sub) => {
+            try {
+                const fk = require('fs');
+                const base = path.join(this.androidHome, sub);
+                const entries = fk.readdirSync(base).filter(e => { try { return fk.statSync(path.join(base, e)).isDirectory(); } catch (_) { return false; } }).sort();
+                return entries.length ? `${sdkRoot}/${sub}/${entries[entries.length - 1]}` : null;
+            } catch (_) { return null; }
+        };
+        const ndkDir = process.env.ANDROID_NDK_HOME || latestSub('ndk');
+        const cmakeDir = process.env.ANDROID_CMAKE_HOME || latestSub('cmake');
+        const localProps = [`sdk.dir=${sdkRoot}`, ndkDir ? `ndk.dir=${ndkDir}` : null, cmakeDir ? `cmake.dir=${cmakeDir}` : null].filter(Boolean).join('\n') + '\n';
+        this._write('local.properties', localProps);
 
         this._write('app/build.gradle',
 `def getLocalIPv4() {

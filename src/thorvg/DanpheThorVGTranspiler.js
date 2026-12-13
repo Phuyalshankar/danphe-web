@@ -167,10 +167,10 @@ extern "C" {
         // native:true → feDropShadow हटाउँछ (ThorVG ले support gardaina)
         let svgData = null;
         const candidatePaths = [
+            process.env.DANPHE_BUTTON_PATH,
             '../../danphe-button/dist/danphe-button.cjs.js',
             '../../../danphe-button/dist/danphe-button.cjs.js',
-            'D:/danphe-button/dist/danphe-button.cjs.js',
-        ];
+        ].filter(Boolean);
         for (const p of candidatePaths) {
             try {
                 const mod = require(p);
