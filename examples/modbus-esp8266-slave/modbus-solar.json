@@ -1,0 +1,15 @@
+{
+  "transport": { "type": "rtu", "portPath": "COM4", "baudRate": 9600 },
+  "slaveId": 1,
+  "pollMs": 2000,
+  "registers": [
+    { "reg": 50050, "fc": 3, "address": 0, "type": "uint16", "scale": 0.1, "name": "pv.voltage" },
+    { "reg": 50051, "fc": 3, "address": 1, "type": "uint16", "scale": 0.1, "name": "pv.current" },
+    { "reg": 50052, "fc": 3, "address": 2, "type": "uint16", "name": "pv.power" },
+    { "reg": 50053, "fc": 3, "address": 3, "type": "uint16", "scale": 0.1, "name": "battery.soc" },
+    { "reg": 50054, "fc": 3, "address": 4, "type": "float32", "name": "grid.voltage" },
+    { "reg": 50055, "fc": 3, "address": 6, "type": "uint16", "scale": 0.1, "name": "temp.c" },
+    { "reg": 50056, "fc": 3, "address": 7, "type": "uint32", "name": "energy.wh" },
+    { "reg": 50057, "fc": 3, "address": 9, "type": "uint16", "name": "setpoint" }
+  ]
+}

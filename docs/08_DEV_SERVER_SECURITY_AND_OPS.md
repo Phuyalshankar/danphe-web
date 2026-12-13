@@ -118,6 +118,11 @@ protocol addresses — check the instrument manual's register map. RTU
 transports accept any duplex stream (e.g. a `serialport` instance);
 CAN bus still needs a Linux SocketCAN gateway translating to registers.
 
+RTU over USB serial (e.g. an ESP8266 NodeMCU slave — firmware in
+`examples/modbus-esp8266-slave/`): set the transport to
+`{"type":"rtu","portPath":"COM4","baudRate":9600}` (requires the optional
+`serialport` dependency: `npm install serialport`).
+
 ## Verification commands
 
 ```bash

@@ -92,6 +92,7 @@ class ModbusBridge {
 
   async connect() {
     if (this._stream) return this;
+    this._stopped = false;
     if (this.isTcp) {
       this._socket = net.connect({ host: this.transport.host || '127.0.0.1', port: this.transport.port || 502 });
       this._stream = this._socket;
@@ -103,7 +104,13 @@ class ModbusBridge {
       });
     } else {
       this._stream = this.transport.stream || this.transport.port || null;
-      if (!this._stream) throw new Error('RTU transport requires a stream/port instance (e.g. serialport)');
+      if (!this._stream && this.transport.portPath) {
+        let SerialPortCtor = null;
+        try { SerialPortCtor = require('serialport').SerialPort; }
+        catch (_) { throw new Error('Serial driver missing. Install with: npm install serialport'); }
+        this._stream = new SerialPortCtor({ path: this.transport.portPath, baudRate: this.transport.baudRate || 9600, autoOpen: false });
+      }
+      if (!this._stream) throw new Error('RTU transport requires a stream/port instance or portPath (e.g. {type:"rtu", portPath:"COM4", baudRate:9600})');
       if (typeof this._stream.open === 'function' && this._stream.isOpen === false) {
         await new Promise((resolve, reject) => this._stream.open((e) => (e ? reject(e) : resolve())));
       }
@@ -111,7 +118,16 @@ class ModbusBridge {
     this._stream.on('data', (chunk) => this._onData(chunk));
     this._stream.on('error', (e) => { this.onError(e); this._failPending(e); });
     if (typeof this._stream.on === 'function') {
-      this._stream.on('close', () => this._failPending(new Error('Modbus transport closed')));
+      this._stream.on('close', () => {
+        this._failPending(new Error('Modbus transport closed'));
+        if (this._ownsStream && !this._stopped) {
+          setTimeout(() => {
+            if (this._stopped) return;
+            this._stream = null;
+            this.connect().catch(() => {});
+          }, 1000);
+        }
+      });
     }
     return this;
   }
@@ -223,7 +239,8 @@ class ModbusBridge {
     for (let i = 0; i < qty; i++) regs.push(resp.readUInt16BE(2 + i * 2));
     const scale = entry.scale !== undefined ? entry.scale : 1;
     const offset = entry.offset || 0;
-    return decodeValue(entry.type || 'uint16', regs) * scale + offset;
+    const v = decodeValue(entry.type || 'uint16', regs) * scale + offset;
+    return Math.round(v * 1000) / 1000;
   }
 
   async pollOnce() {
@@ -268,6 +285,7 @@ class ModbusBridge {
   }
 
   stop() {
+    this._stopped = true;
     if (this._timer) { clearInterval(this._timer); this._timer = null; }
     this._failPending(new Error('ModbusBridge stopped'));
     if (this._socket) {

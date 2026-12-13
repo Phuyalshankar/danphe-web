@@ -42,5 +42,8 @@
   "license": "MIT",
   "devDependencies": {
     "typescript": "^7.0.2"
+  },
+  "optionalDependencies": {
+    "serialport": "^13.0.0"
   }
 }
