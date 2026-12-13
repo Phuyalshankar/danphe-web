@@ -82,6 +82,25 @@ declare const DanpheWeb: {
   [key: string]: any;
   TitanDB: typeof TitanDB;
   createExternalDB: typeof createExternalDB;
+  ExternalDB: {
+    createDatabase: typeof createExternalDB;
+    TitanStore: any;
+    SqliteStore: any;
+    MongoStore: any;
+    SqlStore: any;
+  };
+  h: (tag: string, props?: any, ...children: any[]) => any;
+  html: (...args: any[]) => any;
+  render: (vnode: any, target?: any) => any;
+  reg: (decl: string) => any;
+  store: any;
+  DanpheStore: any;
+  router: any;
+  generateCoreCSS: () => string;
+  TitanJSX: any;
+  TitanWidgets: any;
+  TitanRegisters: any;
+  defineRegisters: (decl: string) => any;
 };
 
 export default DanpheWeb;
@@ -107,6 +126,7 @@ declare global {
       value?: string | number;
       size?: number | string;
     }
+    interface Element {}
     interface IntrinsicElements {
       icon: IconProps;
       'flip-card': DanpheProps;

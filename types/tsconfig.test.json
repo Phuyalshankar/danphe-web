@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "preserve",
+    "noEmit": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "paths": {
+      "danphe-web": ["./index.d.ts"]
+    }
+  },
+  "include": [
+    "index.d.ts",
+    "usage-check.tsx"
+  ]
+}

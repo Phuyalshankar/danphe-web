@@ -129,11 +129,12 @@ async function cmdDev(args) {
         rebuildTimer = setTimeout(() => {
             console.log(`  🔄 Rebuilding: ${file}`);
             try {
-                // Bust require cache for all project & src files (including store.js, etc.)
+                // Bust require cache for APP files only (framework src/ modules stay cached:
+                // busting them while renders are in flight causes reload loops).
                 const cwdNorm = cwd.replace(/\\/g, '/').toLowerCase();
                 Object.keys(require.cache).forEach(k => {
                     const n = k.replace(/\\/g, '/').toLowerCase();
-                    if (!n.includes('/node_modules/') || n.includes('dolphin-native')) {
+                    if (n.startsWith(cwdNorm) && (n.endsWith('/app.jsx') || n.endsWith('/app.js') || n.endsWith('/app.logic.js') || n.includes('/pages/') || n.includes('/components/') || n.endsWith('/store.js') || n.includes('/store/') || n.includes('/registers/'))) {
                         delete require.cache[k];
                     }
                 });

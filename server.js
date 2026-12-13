@@ -85,7 +85,7 @@ try {
             return true;
         }
         return false;
-    });
+    }, Object.keys(appLogic));
 
     console.log('⚡ [Danphe Web] Pure JavaScript Logic Engine Successfully Mounted');
 
