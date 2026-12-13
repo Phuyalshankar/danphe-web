@@ -4,12 +4,22 @@
  * 🌐 WebNavigation v1.0 — Universal Web Routing & Drawer Overlay Engine
  */
 class WebNavigation {
-    static getDrawerHTML() {
+    static getDrawerHTML(screens) {
+        const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const list = (Array.isArray(screens) && screens.length ? screens : ['home']).map((s) => {
+            if (s && typeof s === 'object') return { name: String(s.name || 'home'), label: String(s.label || s.name || 'Home') };
+            const n = String(s);
+            return { name: n, label: n.charAt(0).toUpperCase() + n.slice(1) };
+        });
+        const buttons = list.map((sc, i) => {
+            const pascal = sc.name.charAt(0).toUpperCase() + sc.name.slice(1);
+            return `<button onclick="window.DolphinWebNavigate('${esc(pascal).replace(/'/g, '')}')" data-action="nav:${esc(pascal)}" style="text-align: left; background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">${i + 1}. ${esc(sc.label)}</button>`;
+        }).join('\n            ');
         return `
     <!-- 🌐 Web Slide-Over Navigation Drawer Overlay & Backdrop -->
     <div id="dolphin-web-drawer-backdrop" style="position: fixed; inset: 0; background: rgba(0,0,0,0.65); backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity 0.3s ease; z-index: 99998;" onclick="window.closeWebDrawer && window.closeWebDrawer()"></div>
     <div id="dolphin-web-drawer" style="display:none;">
-        
+
         <!-- Drawer Header -->
         <div style="display: flex; flex-direction: row; align-items: center; justify-content: space-between; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid #1e293b; flex-shrink: 0;">
             <div style="display: flex; flex-direction: row; align-items: center; gap: 8px;">
@@ -22,20 +32,9 @@ class WebNavigation {
             <button onclick="window.closeWebDrawer && window.closeWebDrawer()" style="background: #1e293b; border: 1px solid #334155; color: #94a3b8; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-weight: bold; display: flex; align-items: center; justify-content: center;">✕</button>
         </div>
 
-        <!-- Scrollable Navigation Items Container -->
+        <!-- Scrollable Navigation Items Container (generated from the app nav declaration) -->
         <div style="display: flex; flex-direction: column; gap: 10px; overflow-y: auto; flex: 1; padding-right: 4px; padding-bottom: 30px; -webkit-overflow-scrolling: touch;">
-            <button onclick="window.DolphinWebNavigate('Home')" data-action="nav:Home" style="text-align: left; background: #1e293b; color: #fff; border: 1px solid #334155; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">🏠 1. Dashboard Overview</button>
-            <button onclick="window.DolphinWebNavigate('CameraTest')" data-action="nav:CameraTest" style="text-align: left; background: #881337; color: #fff; border: 1px solid #f43f5e; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">📷 2. Camera & Media Hardware</button>
-            <button onclick="window.DolphinWebNavigate('AudioTest')" data-action="nav:AudioTest" style="text-align: left; background: #7c2d12; color: #fff; border: 1px solid #fb923c; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">🎙️ 3. Audio & Mic Recorder</button>
-            <button onclick="window.DolphinWebNavigate('StoreTest')" data-action="nav:StoreTest" style="text-align: left; background: #78350f; color: #fff; border: 1px solid #f59e0b; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">⚡ 4. NanoStore State Suite</button>
-            <button onclick="window.DolphinWebNavigate('HardwareTest')" data-action="nav:HardwareTest" style="text-align: left; background: #1e1b4b; color: #fff; border: 1px solid #6366f1; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">🔌 5. Hardware API Suite</button>
-            <button onclick="window.DolphinWebNavigate('CssTest')" data-action="nav:CssTest" style="text-align: left; background: #14532d; color: #fff; border: 1px solid #22c55e; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">🎨 6. Comprehensive CSS Showcase</button>
-            <button onclick="window.DolphinWebNavigate('GradientTest')" data-action="nav:GradientTest" style="text-align: left; background: #064e3b; color: #fff; border: 1px solid #10b981; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">🌈 7. Native Gradients & Banners</button>
-            <button onclick="window.DolphinWebNavigate('AnimationTest')" data-action="nav:AnimationTest" style="text-align: left; background: #701a75; color: #fff; border: 1px solid #d946ef; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">🎬 8. CSS Animations Showcase</button>
-            <button onclick="window.DolphinWebNavigate('GlassGlow')" data-action="nav:GlassGlow" style="text-align: left; background: #581c87; color: #fff; border: 1px solid #a855f7; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">🔮 9. Glass & Glow Showcase</button>
-            <button onclick="window.DolphinWebNavigate('PluginTest')" data-action="nav:PluginTest" style="text-align: left; background: #312e81; color: #fff; border: 1px solid #818cf8; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">🔌 10. Kt Plugin Suite</button>
-            <button onclick="window.DolphinWebNavigate('MusicPlayer')" data-action="nav:MusicPlayer" style="text-align: left; background: #1e3a8a; color: #fff; border: 1px solid #3b82f6; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">🎵 11. Music Player Suite</button>
-            <button onclick="window.DolphinWebNavigate('FormTest')" data-action="nav:FormTest" style="text-align: left; background: #065f46; color: #fff; border: 1px solid #10b981; padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; transition: all 0.2s;">📝 12. Form & Input Suite</button>
+            ${buttons}
         </div>
     </div>
         `;

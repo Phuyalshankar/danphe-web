@@ -715,7 +715,7 @@ class DolphinWebEngine {
 <body class="bg-everest">
     <div id="root">${bodyHTML}</div>
 
-    ${WebNavigation.getDrawerHTML()}
+    ${WebNavigation.getDrawerHTML(Array.isArray(seoConfig.screens) ? seoConfig.screens : null)}
     ${WebNavigation.getBottomDrawerHTML()}
 
     <!-- Pure Web-Native In-Browser State Engine & Action Router -->

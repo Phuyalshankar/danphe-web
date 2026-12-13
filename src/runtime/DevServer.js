@@ -331,9 +331,47 @@ class DevServer extends EventEmitter {
         } catch (_) {}
     }
 
-    attachApp(handler) {
+    attachApp(handler, actionKeys) {
         this._appActionHandler = handler;
+        if (Array.isArray(actionKeys)) this._actionKeys = new Set(actionKeys);
         console.log('🔗 [Danphe DevServer] App action handler attached');
+    }
+
+    // 🔍 Startup check: every literal tx="..." in app files must have a handler.
+    // Mismatches are silent no-ops at runtime, so warn loudly at boot instead.
+    _validateActions() {
+        if (!this._actionKeys) return;
+        const builtins = new Set(['counter::inc', 'counter::dec', 'counter::reset', 'counter:increment', 'counter:decrement', 'counter.increment', 'counter.decrement', 'app.increment', 'app.decrement', 'theme:toggle']);
+        const isBuiltin = (a) => builtins.has(a) || a.startsWith('counter::') || a.startsWith('counter:') || a.startsWith('counter.') ||
+            a.startsWith('nav::') || a.startsWith('nav:') || a.startsWith('tab:') || a.startsWith('theme:') || a.startsWith('theme::') ||
+            a.startsWith('target:') || a.startsWith('bus:');
+        const found = new Set();
+        const scanFile = (full) => {
+            let src = '';
+            try { src = fs.readFileSync(full, 'utf8'); } catch (_) { return; }
+            const re = /\btx="([^"]+)"/g;
+            let m;
+            while ((m = re.exec(src)) !== null) found.add(m[1].trim());
+        };
+        const scanDir = (dir) => {
+            let entries = [];
+            try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+            for (const e of entries) {
+                if (e.name === 'node_modules' || e.name === 'dist' || e.name.startsWith('.')) continue;
+                const full = path.join(dir, e.name);
+                if (e.isDirectory()) scanDir(full);
+                else if (e.name.endsWith('.jsx') || e.name.endsWith('.js')) scanFile(full);
+            }
+        };
+        scanFile(path.join(this.watchDir, 'app.jsx'));
+        scanDir(path.join(this.watchDir, 'pages'));
+        scanDir(path.join(this.watchDir, 'components'));
+        const missing = [...found].filter((a) => !isBuiltin(a) && !this._actionKeys.has(a));
+        if (missing.length) {
+            console.warn(`⚠️ [Action Validation] tx actions without app.logic handlers (silent no-op): ${missing.join(', ')}`);
+        } else if (found.size) {
+            console.log(`✅ [Action Validation] ${found.size} tx action(s) all wired`);
+        }
     }
 
     _pushSse(data) {
@@ -556,6 +594,8 @@ class DevServer extends EventEmitter {
         console.log(`📱 Network Access:    http://${localIP}:${this.httpPort}/`);
         console.log(`🔌 TCP Binary Engine: ${localIP}:${this.port}`);
         console.log('─────────────────────────────────────────────────────────────────\n');
+
+        try { this._validateActions(); } catch (_) {}
 
         this.emit('ready');
     }
@@ -1811,11 +1851,19 @@ class DevServer extends EventEmitter {
                 const rawCode = fs.readFileSync(appPath, 'utf8');
                 let effectiveRoute = wantedRoute;
                 let routeCode = 0;
+                let navScreens = null;
                 try {
+                    let fields = null;
                     const navOpen = rawCode.indexOf('nav {');
                     if (navOpen >= 0) {
                         const navClose = rawCode.indexOf('}', navOpen);
-                        const fields = rawCode.slice(navOpen + 5, navClose).split(',').map(s => s.trim()).filter(Boolean);
+                        fields = rawCode.slice(navOpen + 5, navClose).split(',').map(s => s.trim()).filter(Boolean);
+                    } else {
+                        const regNav = rawCode.match(/reg\(\s*'nav::([^']+)'/);
+                        if (regNav) fields = regNav[1].split(',').map(s => s.trim()).filter(Boolean);
+                    }
+                    if (fields && fields.length) {
+                        navScreens = fields;
                         const idx = fields.indexOf(wantedRoute);
                         if (idx >= 0) {
                             routeCode = idx;
@@ -1950,7 +1998,8 @@ class DevServer extends EventEmitter {
 
                     return DolphinWebEngine.renderToWebHTML(vnode, {
                         title: effectiveRoute === 'home' ? 'Danphe Native Live Web' : (effectiveRoute.charAt(0).toUpperCase() + effectiveRoute.slice(1)) + ' · Danphe Native Live Web',
-                        description: 'Real-time Web App rendered by Danphe Native'
+                        description: 'Real-time Web App rendered by Danphe Native',
+                        screens: navScreens
                     }, webInitialState);
                 }
             } catch (err) {
