@@ -42,6 +42,7 @@ UDP auto-discovery **9092** (LAN device offers). The dashboard is at
 | `DANPHE_FLIP_DB_URL` | `DANPHE_DB_URL`/`DANPHE_MONGO_URL` | Flip external DB connection URL |
 | `DANPHE_FLIP_DB_FILE` | `<watchDir>/danphe_flip.sqlite` | Flip SQLite file (sqlite backend) |
 | `DANPHE_FLIP_DB_COLLECTIONS` | `items` | Collections seeded into SSR state at boot |
+| `DANPHE_MODBUS_CONFIG` | unset | Path to Modbus bridge JSON config (see below) |
 | `ANDROID_NDK_HOME` / `ANDROID_CMAKE_HOME` | latest installed under SDK | Android build `local.properties` NDK/CMake dirs |
 
 ## Security defaults
@@ -90,6 +91,33 @@ wire. SSE streams and binary downloads are never compressed.
 UDP discovery, TCP servers, SSE clients and the HTTP server.
 `DolphinServer.stop()` destroys device sockets and closes both TCP listeners.
 
+## Modbus instruments bridge (solar inverters, meters, PLCs)
+
+Classic instruments speak Modbus, not Titan-Bus. `ModbusBridge`
+(`src/protocol/ModbusBridge.js`, pure JS — no driver install) translates
+Modbus TCP (MBAP) or RTU-over-stream frames into Titan registers:
+
+```json
+{
+  "transport": { "type": "tcp", "host": "192.168.1.50", "port": 502 },
+  "slaveId": 1,
+  "pollMs": 2000,
+  "registers": [
+    { "reg": 50050, "fc": 3, "address": 0, "type": "float32", "name": "pv.voltage" },
+    { "reg": 50051, "fc": 3, "address": 2, "type": "uint16", "scale": 0.1, "name": "battery.soc" }
+  ]
+}
+```
+
+Point `DANPHE_MODBUS_CONFIG` at this file (demo `server.js`) or pass
+`modbus: config` to `new DevServer(...)`. Polled values are broadcast to
+TCP devices (`broadcastRegister`) and web clients (SSE `register` patch,
+so `rx="50050"`-style bindings update live); `writeRegister(reg, value)`
+writes back through the same mapping (FC06/FC16). Addresses are 0-based
+protocol addresses — check the instrument manual's register map. RTU
+transports accept any duplex stream (e.g. a `serialport` instance);
+CAN bus still needs a Linux SocketCAN gateway translating to registers.
+
 ## Verification commands
 
 ```bash
@@ -100,6 +128,7 @@ node test/test_client_bundle.js            # updateDOM/SSE/router client contrac
 node test/test_icon_value_bucket.js        # icon buckets, int ids, live attrs
 node test/test_titandb_support.js          # CRUD, WAL replay, compaction, SISO ingest
 node test/test_thirdparty_db.js            # SQLite/Mongo/PG/MySQL adapters
+node test/test_modbus_bridge.js            # Modbus TCP bridge vs fake instrument
 ```
 
 ## Production checklist

@@ -167,6 +167,7 @@ demo app pattern (app.jsx, pages/, components/, app.logic.js) बाट copy ग
 - Default: TitanDB (zero dependency, binary WAL, titan_data.wal)। API: put/get/find/query/update/remove/findRelated/join/executeTarget। ध्यान: get/update/remove का id GLOBAL छन् (collection-scoped होइन)।
 - Third-party: createDatabase({type:'sqlite'|'mongodb'|'postgres'|'mysql'})। SQLite built-in node:sqlite (install चाहिँदैन)। Mongo/PG/MySQL driver हरू lazy छन्: npm install mongodb / pg / mysql2। Driver नभए install hint सहित error आउँछ, framework बिग्रँदैन।
 - Third-party DB server-side मात्र हो। Browser र native .dolp मा external driver चल्दैन।
+- Modbus instruments (solar inverter आदि): DANPHE_MODBUS_CONFIG JSON बाट ModbusBridge — TCP MBAP वा RTU stream, mapped registers poll → Titan-Bus register broadcast + SSE patch; writeRegister ले mapping reverse-write गर्छ। CAN चाहिँ Linux SocketCAN gateway चाहिन्छ।
 
 ### ६. Dev loop र verification (अनिवार्य)
 - npm run dev ले HTTP 7080 + TCP 7081 चलाउँछ। HotPatch watcher ले save हुँदा debounce recompile गरेर browser (SSE reload) र device (TCP) दुवैलाई push गर्छ।

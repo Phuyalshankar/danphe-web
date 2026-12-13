@@ -296,6 +296,7 @@ class DevServer extends EventEmitter {
         this.port = options.port || 9091; // TCP
         this.httpPort = options.httpPort || 9090; // HTTP Dashboard (9090)
         this.watchDir = options.watchDir || path.resolve(__dirname, '../..');
+        this.modbus = options.modbus || null;
 
         this.server = new DolphinServer({ host: this.host, port: this.port });
         this.httpServer = null;
@@ -587,6 +588,23 @@ class DevServer extends EventEmitter {
         this._startHTTP();
         this._startWatcher();
 
+        if (this.modbus) {
+            try {
+                const { ModbusBridge } = require('../protocol/ModbusBridge');
+                this._modbusBridge = new ModbusBridge({
+                    ...this.modbus,
+                    onRegister: (reg, val) => {
+                        try { this.broadcastRegister(reg, Math.round(Number(val)) || 0); } catch (_) {}
+                        this._pushSse(JSON.stringify({ type: 'register', reg, val }));
+                    },
+                    onError: (e) => console.warn(`⚠️ [ModbusBridge] ${e.message}`)
+                });
+                this._modbusBridge.connect()
+                    .then(() => { this._modbusBridge.start(); console.log('🎴 [ModbusBridge] connected, polling mapped registers'); })
+                    .catch((e) => console.error(`❌ [ModbusBridge] connect failed: ${e.message}`));
+            } catch (e) { console.error(`❌ [ModbusBridge] init failed: ${e.message}`); }
+        }
+
         const localIP = this._getLocalIP();
         console.log('\n🇳🇵 🐬 DANPHE-WEB REACTIVE DEV SERVER');
         console.log('─────────────────────────────────────────────────────────────────');
@@ -602,6 +620,7 @@ class DevServer extends EventEmitter {
 
     stop() {
         try { clearTimeout(this._compileTimer); } catch (_) {}
+        try { this._modbusBridge?.stop(); } catch (_) {}
         try { this._watcher?.close(); } catch (_) {}
         this._watcher = null;
         try { this._udpServer?.close(); } catch (_) {}

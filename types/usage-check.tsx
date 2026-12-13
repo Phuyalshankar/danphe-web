@@ -52,4 +52,11 @@ void compacted;
 void demo;
 void logic;
 void el;
+const mb = new DanpheWeb.ModbusBridge({
+  transport: { type: 'tcp', host: '127.0.0.1', port: 502 },
+  slaveId: 1,
+  registers: [{ reg: 50050, fc: 3, address: 0, type: 'uint16', scale: 0.1 }],
+  onRegister: (reg: number, val: number) => { void reg; void val; }
+});
+void mb;
 void DanpheWeb;

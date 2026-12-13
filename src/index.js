@@ -119,6 +119,7 @@ module.exports = {
   TitanDB: require('./database/TitanDB'),
   createExternalDB: require('./database/ExternalDB').createDatabase,
   ExternalDB: require('./database/ExternalDB'),
+  ModbusBridge: require('./protocol/ModbusBridge').ModbusBridge,
   TitanMicroBus: core.TitanMicroBus,
   TitanSovereignMedia: core.TitanSovereignMedia,
   TitanMedia: core.TitanMedia,

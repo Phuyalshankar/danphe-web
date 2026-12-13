@@ -47,6 +47,36 @@ export type AppLogic = Record<string, (ctx: AppContext) => void | Promise<void>>
 
 export declare function createExternalDB(config?: ExternalDBConfig): Promise<ExternalStore>;
 
+export interface ModbusRegisterMap {
+  reg: number;
+  fc?: number;
+  address?: number;
+  type?: 'uint16' | 'int16' | 'uint32' | 'int32' | 'float32';
+  scale?: number;
+  offset?: number;
+  name?: string;
+}
+
+export interface ModbusConfig {
+  transport?: any;
+  slaveId?: number;
+  registers?: ModbusRegisterMap[];
+  pollMs?: number;
+  timeoutMs?: number;
+  onRegister?: (reg: number, val: number, entry: ModbusRegisterMap) => void;
+  onError?: (err: Error) => void;
+}
+
+export declare class ModbusBridge {
+  constructor(config?: ModbusConfig);
+  connect(): Promise<this>;
+  start(): this;
+  stop(): void;
+  pollOnce(): Promise<void>;
+  writeRegister(reg: number, value: number): Promise<any>;
+  static crc16(buf: Buffer): number;
+}
+
 export interface TitanDBOptions {
   filePath?: string;
   seed?: number;
@@ -89,6 +119,7 @@ declare const DanpheWeb: {
     MongoStore: any;
     SqlStore: any;
   };
+  ModbusBridge: typeof ModbusBridge;
   h: (tag: string, props?: any, ...children: any[]) => any;
   html: (...args: any[]) => any;
   render: (vnode: any, target?: any) => any;

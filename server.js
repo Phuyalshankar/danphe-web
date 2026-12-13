@@ -8,11 +8,19 @@ const { DevServer } = require('./src/runtime/DevServer');
 const httpPort = parseInt(process.env.HTTP_PORT || process.argv[2] || '7080', 10);
 const tcpPort = parseInt(process.env.TCP_PORT || process.argv[3] || '7081', 10);
 
+// 🎴 Optional Modbus instrument bridge (solar inverters, meters...): DANPHE_MODBUS_CONFIG=/path/to/modbus.json
+let modbusConfig = null;
+try {
+    const modbusCfgPath = process.env.DANPHE_MODBUS_CONFIG || '';
+    if (modbusCfgPath && fs.existsSync(modbusCfgPath)) modbusConfig = JSON.parse(fs.readFileSync(modbusCfgPath, 'utf8'));
+} catch (e) { console.warn('⚠️ [Modbus] config load failed:', e.message); }
+
 const devServer = new DevServer({
     host: '0.0.0.0',
     port: tcpPort,
     httpPort: httpPort,
-    watchDir: process.env.WATCH_DIR || __dirname
+    watchDir: process.env.WATCH_DIR || __dirname,
+    modbus: modbusConfig
 });
 
 // ⚡ Pure JavaScript Logic Engine (Zero Circuits, Zero Hardware Bloat)
