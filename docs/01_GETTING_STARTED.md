@@ -173,3 +173,8 @@ module.exports = {
   }
 };
 ```
+
+> **Naming convention (झुक्किन नपरोस्):** Handler key र JSX को `tx="..."` मान ठ्याक्कै मिल्नुपर्छ — जस्तै `tx="token::next"` ↔ `'token::next'`। मिलेन भने server log मा `Device Tap Action` देखिन्छ तर handler चल्दैन (silent no-op)।
+> `rx(key)` = state पढ्ने, `tx(key, val)` = state लेख्ने + browser लाई SSE patch पठाउने।
+> Async handler भित्रको error server को sync try/catch ले समात्दैन — handler भित्रै try/catch राख्ने।
+> TypeScript प्रयोगकर्ताले `AppContext` type (`types/index.d.ts`) import गर्न मिल्छ।

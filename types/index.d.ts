@@ -28,6 +28,23 @@ export interface ExternalStore {
   close(): Promise<void>;
 }
 
+export interface AppContext {
+  /** Read current server state value by key. */
+  rx: (key: string) => any;
+  /** Write state value; broadcasts an SSE patch so browsers update live. */
+  tx: (key: string, value: any) => void;
+  store: any;
+  /** Raw action value sent by the client. */
+  value: string;
+  /** Alias of value (demo handlers use either name). */
+  data: string;
+  /** Form values payload from flip-card save / target actions (slot_* keys). */
+  values: Record<string, any>;
+}
+
+/** app.logic.js module shape: action-name -> handler. Return true = handled. */
+export type AppLogic = Record<string, (ctx: AppContext) => void | Promise<void>>;
+
 export declare function createExternalDB(config?: ExternalDBConfig): Promise<ExternalStore>;
 
 export interface TitanDBOptions {
