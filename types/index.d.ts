@@ -86,19 +86,62 @@ declare const DanpheWeb: {
 
 export default DanpheWeb;
 
-// JSX intrinsic support for the Danphe <icon> tag (name string | int id, value buckets, rx binding).
+// JSX intrinsic support: Danphe <icon> (name string | int id, value buckets, rx binding)
+// plus common HTML elements with Danphe props (tx/rx/slot/target/page/state).
 declare global {
   namespace JSX {
+    interface DanpheProps {
+      tx?: string;
+      rx?: string;
+      slot?: string | number;
+      target?: string;
+      page?: string | number;
+      state?: string;
+      className?: string;
+      style?: any;
+      children?: any;
+      [key: string]: any;
+    }
+    interface IconProps extends DanpheProps {
+      name?: string | number;
+      value?: string | number;
+      size?: number | string;
+    }
     interface IntrinsicElements {
-      icon: {
-        name?: string | number;
-        value?: string | number;
-        rx?: string;
-        size?: number | string;
-        className?: string;
-        style?: any;
-        [key: string]: any;
-      };
+      icon: IconProps;
+      'flip-card': DanpheProps;
+      card: DanpheProps;
+      div: DanpheProps;
+      span: DanpheProps;
+      p: DanpheProps;
+      h1: DanpheProps;
+      h2: DanpheProps;
+      h3: DanpheProps;
+      h4: DanpheProps;
+      h5: DanpheProps;
+      h6: DanpheProps;
+      button: DanpheProps;
+      input: DanpheProps;
+      img: DanpheProps;
+      a: DanpheProps;
+      header: DanpheProps;
+      footer: DanpheProps;
+      main: DanpheProps;
+      section: DanpheProps;
+      nav: DanpheProps;
+      form: DanpheProps;
+      label: DanpheProps;
+      select: DanpheProps;
+      textarea: DanpheProps;
+      ul: DanpheProps;
+      ol: DanpheProps;
+      li: DanpheProps;
+      table: DanpheProps;
+      thead: DanpheProps;
+      tbody: DanpheProps;
+      tr: DanpheProps;
+      td: DanpheProps;
+      th: DanpheProps;
     }
   }
 }

@@ -332,6 +332,33 @@ dist/
 .dolphin-android/
 `);
 
+    // ── 12b. tsconfig.json (editor IntelliSense for danphe-web types + JSX) ──
+    if (!fs.existsSync(path.join(dir, 'tsconfig.json'))) {
+        fs.writeFileSync(path.join(dir, 'tsconfig.json'),
+`{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "jsx": "preserve",
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": false,
+    "skipLibCheck": true
+  },
+  "include": [
+    "**/*.js",
+    "**/*.jsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
+}
+`);
+    }
+
     // ── 13. README.md ────────────────────────────────────────────
     fs.writeFileSync(path.join(dir, 'README.md'),
 `# ${appName}
