@@ -588,22 +588,27 @@ class DevServer extends EventEmitter {
         this._startHTTP();
         this._startWatcher();
 
-        if (this.modbus) {
+        const modbusConfigs = Array.isArray(this.modbus) ? this.modbus
+            : (this.modbus && Array.isArray(this.modbus.devices) ? this.modbus.devices : (this.modbus ? [this.modbus] : []));
+        this._modbusBridges = [];
+        for (const modbusCfg of modbusConfigs) {
             try {
                 const { ModbusBridge } = require('../protocol/ModbusBridge');
-                this._modbusBridge = new ModbusBridge({
-                    ...this.modbus,
+                const bridge = new ModbusBridge({
+                    ...modbusCfg,
                     onRegister: (reg, val) => {
                         try { this.broadcastRegister(reg, Math.round(Number(val)) || 0); } catch (_) {}
                         this._pushSse(JSON.stringify({ type: 'register', reg, val }));
                     },
                     onError: (e) => console.warn(`⚠️ [ModbusBridge] ${e.message}`)
                 });
-                this._modbusBridge.connect()
-                    .then(() => { this._modbusBridge.start(); console.log('🎴 [ModbusBridge] connected, polling mapped registers'); })
+                this._modbusBridges.push(bridge);
+                bridge.connect()
+                    .then(() => { bridge.start(); console.log('🎴 [ModbusBridge] connected, polling mapped registers'); })
                     .catch((e) => console.error(`❌ [ModbusBridge] connect failed: ${e.message}`));
             } catch (e) { console.error(`❌ [ModbusBridge] init failed: ${e.message}`); }
         }
+        this._modbusBridge = this._modbusBridges[0] || null;
 
         const localIP = this._getLocalIP();
         console.log('\n🇳🇵 🐬 DANPHE-WEB REACTIVE DEV SERVER');
@@ -620,7 +625,7 @@ class DevServer extends EventEmitter {
 
     stop() {
         try { clearTimeout(this._compileTimer); } catch (_) {}
-        try { this._modbusBridge?.stop(); } catch (_) {}
+        try { (this._modbusBridges || []).forEach((b) => { try { b.stop(); } catch (_) {} }); this._modbusBridge?.stop(); } catch (_) {}
         try { this._watcher?.close(); } catch (_) {}
         this._watcher = null;
         try { this._udpServer?.close(); } catch (_) {}

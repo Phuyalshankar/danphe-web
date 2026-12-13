@@ -49,22 +49,30 @@ export declare function createExternalDB(config?: ExternalDBConfig): Promise<Ext
 
 export interface ModbusRegisterMap {
   reg: number;
+  slaveId?: number;
+  unitId?: number;
+  kind?: 'register' | 'coil' | 'discrete';
   fc?: number;
   address?: number;
   type?: 'uint16' | 'int16' | 'uint32' | 'int32' | 'float32';
   scale?: number;
   offset?: number;
+  wordOrder?: 'ABCD' | 'CDAB' | 'BADC' | 'DCBA';
+  byteOrder?: string;
+  writeFc?: number;
+  quantity?: number;
+  qty?: number;
   name?: string;
 }
 
 export type ModbusTransport =
   | { type: 'tcp'; host: string; port: number }
-  | { type: 'rtu'; portPath: string; baudRate: number }
+  | { type: 'rtu'; portPath: string; baudRate: number; dataBits?: number; stopBits?: number; parity?: string; rtscts?: boolean; xon?: boolean; xoff?: boolean }
   | { type: 'rtu' | 'serial' | 'stream'; stream?: any; port?: any; portPath?: string; baudRate?: number };
 
 export interface ModbusConfig {
   transport: ModbusTransport;
-  slaveId: number;
+  slaveId?: number;
   registers: ModbusRegisterMap[];
   pollMs?: number;
   timeoutMs?: number;

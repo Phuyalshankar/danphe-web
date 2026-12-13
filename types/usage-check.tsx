@@ -55,7 +55,11 @@ void el;
 const mb = new DanpheWeb.ModbusBridge({
   transport: { type: 'tcp', host: '127.0.0.1', port: 502 },
   slaveId: 1,
-  registers: [{ reg: 50050, fc: 3, address: 0, type: 'uint16', scale: 0.1 }],
+  registers: [
+    { reg: 50050, fc: 3, address: 0, type: 'uint16', scale: 0.1 },
+    { reg: 50060, unitId: 2, fc: 1, kind: 'coil', address: 0, writeFc: 15 },
+    { reg: 50062, fc: 3, address: 10, type: 'float32', wordOrder: 'CDAB' }
+  ],
   onRegister: (reg: number, val: number) => { void reg; void val; }
 });
 void mb;

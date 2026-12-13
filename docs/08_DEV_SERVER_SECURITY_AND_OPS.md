@@ -124,6 +124,17 @@ protocol addresses — check the instrument manual's register map. RTU
 transports accept any duplex stream (e.g. a `serialport` instance);
 CAN bus still needs a Linux SocketCAN gateway translating to registers.
 
+Function codes are per-register developer config: reads 01 coils /
+02 discrete inputs / 03 holding / 04 input registers; writes
+05/06/15/16 (explicit `writeFc` or inferred from kind/value). Each mapping
+may carry its own `slaveId`/`unitId` for multi-device buses (the global
+`slaveId` is only a fallback). 32-bit word/byte order via `wordOrder`
+(`ABCD`/`CDAB`/`BADC`/`DCBA`); RTU serial options (`dataBits`, `parity`,
+`stopBits`, …) pass through to `serialport`. No device defaults are baked
+in: transport endpoint, baud rate, slave/unit id and register map are
+developer-supplied config. DevServer also accepts `modbus: [cfg, ...]` or
+`modbus: { devices: [cfg, ...] }` for multiple bridges.
+
 RTU over USB serial (e.g. an ESP8266 NodeMCU slave — firmware in
 `examples/modbus-esp8266-slave/`): set the transport to
 `{"type":"rtu","portPath":"COM4","baudRate":9600}` (requires the optional
