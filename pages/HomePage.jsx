@@ -1,5 +1,6 @@
 import CounterCard from '../components/CounterCard';
 import InputCarrierCard from '../components/InputCarrierCard';
+import FlipItemsCard from '../components/FlipItemsCard';
 
 export default function HomePage() {
   return (
@@ -25,6 +26,9 @@ export default function HomePage() {
 
       {/* 2. डाटा प्रविष्टि कार्ड (Input Card) */}
       <InputCarrierCard />
+
+      {/* 3. Flip CRUD कार्ड (TitanDB) */}
+      <FlipItemsCard />
     </div>
   );
 }

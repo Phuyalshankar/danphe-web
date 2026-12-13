@@ -323,6 +323,35 @@ class DolphinWebEngine {
             return `<i class="${faClass} ${this._escapeHTML(webClasses)}" style="${this._escapeHTML(inlineStyle)}"></i>`;
         }
 
+        // 🎴 FlipCard (native-pro contract): front = mirror (read-only), back = editable (inputs).
+        // <flip-card> or <card> with mirror/editable/flip children -> 3D inner wrapper.
+        const flipKids = Array.isArray(props.children || vnode.children) ? (props.children || vnode.children) : [];
+        const hasFlipChild = flipKids.some(k => k && typeof k === 'object' && ['mirror', 'editable', 'flip'].includes(String((k.props && (k.props.target || k.props['data-target'])) || '').toLowerCase()));
+        if (rawTag === 'flip-card' || rawTag === 'flipcard' || (rawTag === 'card' && hasFlipChild)) {
+            const flipWebClasses = String(props.className || '').replace(/\s+/g, ' ').trim();
+            let front = null;
+            let back = null;
+            const extras = [];
+            for (const kid of flipKids) {
+                const kt = kid && typeof kid === 'object' ? String((kid.props && (kid.props.target || kid.props['data-target'])) || '').toLowerCase() : '';
+                const rendered = this.vnodeToHTML(kid, stateMap);
+                if (kt === 'editable' && !back) back = rendered;
+                else if (kt === 'mirror' && !front) front = rendered;
+                else extras.push(rendered);
+            }
+            if (!front && extras.length) front = extras.shift();
+            if (!front && back) { front = back; back = null; }
+            const idAttr = props.id ? ` id="${this._escapeHTML(props.id)}"` : '';
+            const colVal = props['data-col'] || props.dataCol || props.collection;
+            const colAttr = colVal ? ` data-col="${this._escapeHTML(String(colVal))}"` : '';
+            const docVal = props['data-id'] || props.dataId;
+            const docAttr = docVal !== undefined && docVal !== null && docVal !== '' ? ` data-id="${this._escapeHTML(String(docVal))}"` : '';
+            if (!back) {
+                return `<div class="titan-flipcard ${this._escapeHTML(flipWebClasses)}"${idAttr}${colAttr}${docAttr} style="${this._escapeHTML(inlineStyle)}">${front || ''}${extras.join('')}</div>`;
+            }
+            return `<div class="titan-flipcard flip3d ${this._escapeHTML(flipWebClasses)}"${idAttr}${colAttr}${docAttr} style="${this._escapeHTML(inlineStyle)}"><div class="titan-flipcard-inner"><div class="flip-face-front">${front || ''}${extras.join('')}</div><div class="flip-face-back">${back}</div></div></div>`;
+        }
+
         if (rawTag === 'slider' || rawTag === 'range' || compTypeProp === '0x19' || compTypeProp === 'slider') {
             const min = props.min !== undefined ? props.min : 0;
             const max = props.max !== undefined ? props.max : 255;
@@ -652,16 +681,21 @@ class DolphinWebEngine {
     <!-- Danphe inbuilt icons render as inline SVG (offline); FontAwesome CDN above is the only icon-font dependency -->
     <style>
         ${WebCSS.getBaseStyles()}
-        .titan-flipcard, flip-card { display: block; width: 100%; position: relative; }
-        .titan-flipcard > [data-target*="mirror"], .titan-flipcard > [data-target*="editable"],
-        .titan-flipcard > [target*="mirror"], .titan-flipcard > [target*="editable"],
-        flip-card > [data-target*="mirror"], flip-card > [data-target*="editable"],
-        flip-card > [target*="mirror"], flip-card > [target*="editable"] { display: none !important; }
-        .titan-flipcard.flipped > :first-child, flip-card.flipped > :first-child { display: none !important; }
-        .titan-flipcard.flipped > [data-target*="mirror"], .titan-flipcard.flipped > [data-target*="editable"],
-        .titan-flipcard.flipped > [target*="mirror"], .titan-flipcard.flipped > [target*="editable"],
-        flip-card.flipped > [data-target*="mirror"], flip-card.flipped > [data-target*="editable"],
-        flip-card.flipped > [target*="mirror"], flip-card.flipped > [target*="editable"] { display: flex !important; }
+        .titan-flipcard, flip-card { display: block; width: 100%; position: relative; perspective: 1200px; }
+        .titan-flipcard-inner { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .55s cubic-bezier(.4,0,.2,1); }
+        .titan-flipcard.flipped .titan-flipcard-inner { transform: rotateY(180deg); }
+        .titan-flipcard .flip-face-front { position: relative; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+        .titan-flipcard .flip-face-back { position: absolute; inset: 0; overflow: auto; transform: rotateY(180deg); backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+        /* Legacy display-toggle cards (class-only markup without 3D inner wrapper) */
+        .titan-flipcard:not(.flip3d) > [data-target*="mirror"], .titan-flipcard:not(.flip3d) > [data-target*="editable"],
+        .titan-flipcard:not(.flip3d) > [target*="mirror"], .titan-flipcard:not(.flip3d) > [target*="editable"],
+        flip-card:not(.flip3d) > [data-target*="mirror"], flip-card:not(.flip3d) > [data-target*="editable"],
+        flip-card:not(.flip3d) > [target*="mirror"], flip-card:not(.flip3d) > [target*="editable"] { display: none !important; }
+        .titan-flipcard:not(.flip3d).flipped > :first-child, flip-card:not(.flip3d).flipped > :first-child { display: none !important; }
+        .titan-flipcard:not(.flip3d).flipped > [data-target*="mirror"], .titan-flipcard:not(.flip3d).flipped > [data-target*="editable"],
+        .titan-flipcard:not(.flip3d).flipped > [target*="mirror"], .titan-flipcard:not(.flip3d).flipped > [target*="editable"],
+        flip-card:not(.flip3d).flipped > [data-target*="mirror"], flip-card:not(.flip3d).flipped > [data-target*="editable"],
+        flip-card:not(.flip3d).flipped > [target*="mirror"], flip-card:not(.flip3d).flipped > [target*="editable"] { display: flex !important; }
     </style>
 
     <!-- 🐬 DANPHE-UI 256 FONTS SUITE & 256 120FPS GPU ANIMATIONS -->
@@ -1277,7 +1311,33 @@ class DolphinWebEngine {
           var targetTrigger = e.target.closest('[data-target], [target]');
           if (targetTrigger) {
             var tVal = (targetTrigger.getAttribute('data-target') || targetTrigger.getAttribute('target') || '').toLowerCase().trim();
-            if (tVal === 'flip' || tVal === 'save' || tVal === 'delete') {
+            if (tVal === 'flip' || tVal === 'save' || tVal === 'update' || tVal === 'delete' || tVal === 'add') {
+              if (tVal === 'add') {
+                e.preventDefault();
+                e.stopPropagation();
+                var addCol = targetTrigger.getAttribute('data-col') || targetTrigger.getAttribute('data-collection') || targetTrigger.getAttribute('collection') || '';
+                if (!addCol) {
+                  var hostEl = targetTrigger.closest('[collection], [data-collection]');
+                  if (hostEl) addCol = hostEl.getAttribute('collection') || hostEl.getAttribute('data-collection') || '';
+                }
+                addCol = addCol || 'menu';
+                try {
+                  var hostBox = targetTrigger.closest('[collection], [data-collection]');
+                  fetch('/action', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'target:add:' + addCol + ':', value: '', values: {} })
+                  }).then(function() {
+                    setTimeout(function() {
+                      try {
+                        var box = hostBox && document.contains(hostBox) ? hostBox : document.querySelector('[collection="' + addCol + '"], [data-collection="' + addCol + '"]');
+                        if (box && box.lastElementChild) box.lastElementChild.classList.add('flipped');
+                      } catch(e3) {}
+                    }, 700);
+                  }).catch(function() {});
+                } catch(e2) {}
+                return;
+              }
               var card = targetTrigger.closest('.titan-flipcard, flip-card, [class*="flip-card"]');
               if (card) {
                 var col = card.getAttribute('data-col') || (card.parentElement && (card.parentElement.getAttribute('collection') || card.parentElement.getAttribute('data-collection'))) || 'menu';
@@ -1290,7 +1350,7 @@ class DolphinWebEngine {
                   return;
                 }
 
-                if (tVal === 'save') {
+                if (tVal === 'save' || tVal === 'update') {
                   e.preventDefault();
                   e.stopPropagation();
                   var inputs = card.querySelectorAll('[data-target*="mirror"] input, [data-target*="editable"] input, [target*="mirror"] input, [target*="editable"] input');
@@ -1298,6 +1358,17 @@ class DolphinWebEngine {
                   inputs.forEach(function(inp) {
                     var sId = inp.getAttribute('slot') || inp.getAttribute('data-slot') || inp.getAttribute('name');
                     if (sId) formValues['slot_' + sId] = inp.value;
+                  });
+                  // Mirror refresh: front display instantly reflects saved values (hydration skips same-id re-render)
+                  card.querySelectorAll('[data-mirror-for]').forEach(function(mEl) {
+                    var mk = mEl.getAttribute('data-mirror-for');
+                    if (mk && formValues['slot_' + mk] !== undefined) mEl.textContent = formValues['slot_' + mk];
+                  });
+                  card.querySelectorAll('[slot], [data-slot]').forEach(function(sEl) {
+                    var sTag = sEl.tagName;
+                    if (sTag === 'INPUT' || sTag === 'TEXTAREA' || sTag === 'SELECT' || sTag === 'BUTTON' || sTag === 'A') return;
+                    var sid = sEl.getAttribute('slot') || sEl.getAttribute('data-slot');
+                    if (sid && formValues['slot_' + sid] !== undefined) sEl.textContent = formValues['slot_' + sid];
                   });
                   card.classList.remove('flipped');
                   try {
@@ -1314,17 +1385,23 @@ class DolphinWebEngine {
                   e.preventDefault();
                   e.stopPropagation();
                   if (confirm('Delete this item?')) {
-                    card.style.transition = 'all 0.3s ease';
-                    card.style.opacity = '0';
-                    card.style.transform = 'scale(0.9)';
-                    setTimeout(function() { card.remove(); }, 300);
+                    var removed = false;
+                    var doRemove = function() {
+                      if (removed) return;
+                      removed = true;
+                      card.style.transition = 'all 0.3s ease';
+                      card.style.opacity = '0';
+                      card.style.transform = 'scale(0.9)';
+                      setTimeout(function() { card.remove(); }, 300);
+                    };
                     try {
                       fetch('/action', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ action: 'target:delete:' + col + ':' + docId, value: docId })
-                      }).catch(function() {});
-                    } catch(e) {}
+                      }).then(doRemove).catch(doRemove);
+                    } catch(e) { doRemove(); }
+                    setTimeout(doRemove, 1200);
                   }
                   return;
                 }

@@ -90,6 +90,39 @@ Supported forms:
   (`<i class="fa-solid fa-...">`, CDN in page head). Danphe names always win
   and render offline as inline SVG.
 
+### 2.5 FlipCard CRUD Contract (Web)
+Native-pro card contract on web (TitanJSXCompiler `CARD_TARGETS`:
+`flip, editable, save, update, delete, mirror, add`):
+
+```jsx
+<flip-card>
+  <div target="mirror">...read-only display with slot="1" spans...</div>
+  <div target="editable">...inputs slot="1" name="slot_1" + Save/Cancel/Delete buttons...</div>
+</flip-card>
+```
+
+- **Rendering:** the engine wraps the sides in a 3D inner wrapper
+  (front = `mirror` child or first child, back = `editable` child).
+  `<card>` with flip/mirror/editable children works too. Tap the card (or a
+  `target="flip"` button) to flip.
+- **Save** (`target="save"` or `"update"`): collects editable inputs by
+  slot/name, refreshes mirror spans instantly, unflips, and POSTs
+  `target:save:<col>:<id>` with `{values}`.
+- **Delete** (`target="delete"`): confirm dialog, POSTs
+  `target:delete:<col>:<id>`, removes the card after server ack
+  (fallback timeout if the server is slow).
+- **Add** (`target="add" data-col="items"`): POSTs `target:add:<col>:`; the
+  server creates the doc and broadcasts the collection patch; the new card
+  auto-flips open for editing.
+- **Collections:** a `<div collection="items">` container hydrates from
+  `state[items]` arrays — its first child is the template; clones receive
+  `data-id`/`data-col` and `[slot]` elements fill from `slot_1..8` /
+  `name`/`category`/`price` fields.
+- **Server:** DevServer delegates `target:*` actions to TitanDB
+  `executeTarget()` (`titan_data.wal` in watchDir) unless the app handler
+  returns `true`; form values reach `app.logic.js` as `ctx.values`. SSR
+  seeds collection state from the same DB on first paint.
+
 ---
 
 ## 3. STYLING: SIZING, COLORS & TAILWIND TOKENS

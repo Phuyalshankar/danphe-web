@@ -496,7 +496,7 @@ class DevServer extends EventEmitter {
             }
         });
 
-        this.server.on('deviceAction', ({ id, action, value }) => {
+        this.server.on('deviceAction', ({ id, action, value, values }) => {
             if (action && action.startsWith('nav:')) {
                 this.deviceScreens[id] = action.substring(4);
             }
@@ -531,8 +531,12 @@ class DevServer extends EventEmitter {
             }
 
             console.log(`⚡ Device Tap Action [${id}]: ${action} = ${value}`);
+            let _handled = false;
             if (this._appActionHandler) {
-                try { this._appActionHandler(action, value, id); } catch(e) {}
+                try { _handled = this._appActionHandler(action, value, id, values) === true; } catch(e) {}
+            }
+            if (!_handled && action && String(action).startsWith('target:')) {
+                this._handleFlipTarget(String(action), values || {});
             }
         });
 
@@ -571,6 +575,40 @@ class DevServer extends EventEmitter {
         }
     }
 
+    _getFlipDb() {
+        if (!this._flipDb) {
+            const TitanDB = require('../database/TitanDB');
+            this._flipDb = new TitanDB({ filePath: path.join(this.watchDir, 'titan_data.wal') });
+        }
+        return this._flipDb;
+    }
+
+    // 🎴 Default FlipCard CRUD delegation: target:save|update|delete|add:<collection>:<id>
+    // Runs only when the app handler did not claim the action (handler returns true = handled).
+    _handleFlipTarget(actionStr, values) {
+        const m = String(actionStr).match(/^target:(save|update|delete|add):([^:]*):?(.*)$/);
+        if (!m) return false;
+        const op = m[1];
+        const col = ((m[2] || 'menu').trim()) || 'menu';
+        const docId = (m[3] || '').trim();
+        try {
+            const db = this._getFlipDb();
+            if (op === 'delete') {
+                db.executeTarget('delete', col, { _id: docId });
+            } else {
+                const payload = { ...(values || {}) };
+                if (docId) payload._id = docId;
+                db.executeTarget(op === 'add' ? 'add' : 'save', col, payload);
+            }
+            this._pushSse(JSON.stringify({ type: 'patch', key: col, value: db.find(col) }));
+            console.log(`🎴 [FlipTarget] ${op} collection=${col} id=${docId || '(new)'}`);
+            return true;
+        } catch (e) {
+            console.error(`❌ [FlipTarget] ${actionStr} failed: ${e.message}`);
+            return false;
+        }
+    }
+
     pushReload(bundle) {
         if (bundle && bundle.length > 0) {
             this._bundle = bundle;
@@ -599,9 +637,12 @@ class DevServer extends EventEmitter {
                 this._compiling = true;
                 console.log(`\n⚡ [HotPatch Watcher] Change detected, compiling new bundle...`);
                 try {
-                    // Bust require cache for all project files so updated pages/components are freshly evaluated
+                    // Bust require cache for APP files only (app.jsx/pages/components/registers)
+                    // so updated pages/components are freshly evaluated. Framework src/ modules
+                    // must stay cached: busting them while renders are in flight causes reload loops.
+                    const appRoots = ['app.jsx', 'app.js', 'pages', 'components', 'registers'].map((s) => path.join(this.watchDir, s));
                     Object.keys(require.cache).forEach(k => {
-                        if (k.startsWith(this.watchDir) || k.includes('components') || k.includes('pages') || k.includes('registers')) {
+                        if (appRoots.some((r) => k === r || k.startsWith(r + path.sep))) {
                             delete require.cache[k];
                         }
                     });
@@ -958,10 +999,10 @@ class DevServer extends EventEmitter {
                     }
                     try {
                         const payload = JSON.parse(body);
-                        const { action, value } = payload;
+                        const { action, value, values } = payload;
                         if (action) {
                             console.log(`🌐 [Web Action] ${action} (value: ${value})`);
-                            this.server.emit('deviceAction', { id: 'web-browser', action, value });
+                            this.server.emit('deviceAction', { id: 'web-browser', action, value, values });
                         }
                         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': CORS_ORIGIN });
                         res.end(JSON.stringify({ success: true, action }));
@@ -1866,6 +1907,15 @@ class DevServer extends EventEmitter {
                     webInitialState['activeTab'] = effectiveRoute;
                     webInitialState['10'] = routeCode;
                     webInitialState['bus:10'] = routeCode;
+
+                    // 🎴 Flip collection seed: hydrate flip-card lists from TitanDB on first paint
+                    try {
+                        const fdb = this._getFlipDb();
+                        for (const colName of fdb.collections.keys()) {
+                            const docs = fdb.find(colName);
+                            if (docs.length) webInitialState[colName] = docs;
+                        }
+                    } catch (_) {}
 
                     return DolphinWebEngine.renderToWebHTML(vnode, {
                         title: effectiveRoute === 'home' ? 'Danphe Native Live Web' : (effectiveRoute.charAt(0).toUpperCase() + effectiveRoute.slice(1)) + ' · Danphe Native Live Web',

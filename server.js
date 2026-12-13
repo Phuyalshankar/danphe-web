@@ -48,7 +48,7 @@ try {
     };
 
     // Attach Pure JS Action Handler
-    devServer.attachApp((action, value, deviceId) => {
+    devServer.attachApp((action, value, deviceId, values) => {
         if (!action) return;
         let actionKey = null;
         if (typeof action === 'number') {
@@ -68,11 +68,12 @@ try {
         if (typeof handler === 'function') {
             console.log(`⚡ [Pure JS Logic] Executing action: ${actionKey}`);
             try {
-                const ctx = { rx, tx, store: null, value, data: value };
+                const ctx = { rx, tx, store: null, value, data: value, values: values || {} };
                 handler(ctx, ctx);
             } catch (err) {
                 console.error(`❌ [Logic Error] ${actionKey}:`, err.message);
             }
+            return true;
         } else if (typeof actionKey === 'string' && actionKey.startsWith('nav::')) {
             const page = actionKey.replace(/^nav::/, '').trim().toLowerCase();
             console.log(`🧭 [Navigation Auto-Router] Switched to: ${page}`);
@@ -81,10 +82,24 @@ try {
             if (pageMap[page] !== undefined) {
                 tx(10, pageMap[page]);
             }
+            return true;
         }
+        return false;
     });
 
     console.log('⚡ [Danphe Web] Pure JavaScript Logic Engine Successfully Mounted');
+
+    // 🎴 Flip CRUD demo seed (shared TitanDB with DevServer target: delegation)
+    try {
+        const TitanDB = require('./src/database/TitanDB');
+        const flipDb = new TitanDB({ filePath: require('path').join(__dirname, 'titan_data.wal') });
+        if (flipDb.find('items').length === 0) {
+            flipDb.put('items', { id: '1', slot_1: 'कीबोर्ड', slot_2: 'gear', slot_4: '1500' });
+            flipDb.put('items', { id: '2', slot_1: 'माउस', slot_2: 'input', slot_4: '800' });
+            console.log('🎴 [Flip Demo] Seeded 2 items into TitanDB');
+        }
+        flipDb.close();
+    } catch (e) { console.warn('⚠️ [Flip Demo] Seed skipped:', e.message); }
 } catch (e) {
     console.warn('⚠️ [Server] Logic mount warning:', e.message);
 }
