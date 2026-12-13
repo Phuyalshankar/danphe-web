@@ -156,7 +156,7 @@ demo app pattern (app.jsx, pages/, components/, app.logic.js) बाट copy ग
 - Live swap: <icon name="battery" rx="battery" value={100} size={14} /> — register परिवर्तन हुँदा icon आफैं बदलिन्छ।
 - Unknown int id ले empty span दिन्छ; unknown string name FontAwesome fallback जान्छ।
 - Icon asset framework को runtime/android/danphe_icons.json मा छ — app मा copy नगर्ने, framework asset नहटाउने/नसार्ने।
-- FlipCard: front = mirror (read-only slot spans), back = editable (slot inputs)। Tap/target="flip" ले flip, Save = target="save"/"update" (values server सम्म ctx.values बाट जान्छ), Delete = target="delete", Add = target="add" data-col। Server default delegation TitanDB executeTarget मा जान्छ (app handler ले `true` return गरेमा मात्र override)। Collection container (<div collection="items">) को पहिलो child नै hydration template हो — slot numbering (1..8) त्यही template बाट मिलाउने।
+- FlipCard: front = mirror (read-only slot spans), back = editable (slot inputs)। Tap/target="flip" ले flip, Save = target="save"/"update" (values server सम्म ctx.values बाट जान्छ), Delete = target="delete", Add = target="add" data-col। Server default delegation TitanDB executeTarget मा जान्छ (app handler ले `true` return गरेमा मात्र override)। Collection container (<div collection="items">) को पहिलो child नै hydration template हो — slot numbering (1..8) त्यही template बाट मिलाउने। Flip DB backend env बाट बदलिन्छ: DANPHE_FLIP_DB_TYPE=titan|sqlite|mongodb|postgres|mysql।
 
 ### ४. Glass design token (unified, fork नगर्ने)
 - Dark glass: rgba(15,23,42,0.45) + white gradient 0.12 देखि 0.04, blur(18px) saturate(160%), border rgba(255,255,255,0.18)।

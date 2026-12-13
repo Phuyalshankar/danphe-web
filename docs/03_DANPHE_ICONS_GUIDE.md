@@ -118,8 +118,9 @@ Native-pro card contract on web (TitanJSXCompiler `CARD_TARGETS`:
   `state[items]` arrays — its first child is the template; clones receive
   `data-id`/`data-col` and `[slot]` elements fill from `slot_1..8` /
   `name`/`category`/`price` fields.
-- **Server:** DevServer delegates `target:*` actions to TitanDB
-  `executeTarget()` (`titan_data.wal` in watchDir) unless the app handler
+- **Server:** DevServer delegates `target:*` actions to the flip DB
+  (default TitanDB `titan_data.wal` in watchDir; `DANPHE_FLIP_DB_TYPE`
+  switches to sqlite/mongodb/postgres/mysql) unless the app handler
   returns `true`; form values reach `app.logic.js` as `ctx.values`. SSR
   seeds collection state from the same DB on first paint.
 

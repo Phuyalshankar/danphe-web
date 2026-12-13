@@ -38,6 +38,10 @@ UDP auto-discovery **9092** (LAN device offers). The dashboard is at
 | `DANPHE_BUTTON_PATH` | unset | Danphe button/ThorVG module path override |
 | `DANPHE_MONGO_URL` | `mongodb://127.0.0.1:27017/danphe` | Default MongoDB URL for `createDatabase({type:'mongodb'})` |
 | `DANPHE_DB_URL` | unset | Default URL for Postgres/MySQL adapters |
+| `DANPHE_FLIP_DB_TYPE` | `titan` | FlipCard delegation backend: `titan`/`sqlite`/`mongodb`/`postgres`/`mysql` |
+| `DANPHE_FLIP_DB_URL` | `DANPHE_DB_URL`/`DANPHE_MONGO_URL` | Flip external DB connection URL |
+| `DANPHE_FLIP_DB_FILE` | `<watchDir>/danphe_flip.sqlite` | Flip SQLite file (sqlite backend) |
+| `DANPHE_FLIP_DB_COLLECTIONS` | `items` | Collections seeded into SSR state at boot |
 | `ANDROID_NDK_HOME` / `ANDROID_CMAKE_HOME` | latest installed under SDK | Android build `local.properties` NDK/CMake dirs |
 
 ## Security defaults

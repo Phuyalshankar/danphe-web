@@ -115,6 +115,9 @@ export default function App() {
 }
 `, 'utf8');
 
+  // Exercise the external-backend path: flip delegation over SQLite (built-in driver)
+  process.env.DANPHE_FLIP_DB_TYPE = 'sqlite';
+  process.env.DANPHE_FLIP_DB_FILE = path.join(tmpDir, 'flip.sqlite');
   const srv = new DevServer({ host: '127.0.0.1', port: 17131, httpPort: HTTP_PORT, watchDir: tmpDir });
   await srv.start();
 

@@ -575,32 +575,62 @@ class DevServer extends EventEmitter {
         }
     }
 
-    _getFlipDb() {
-        if (!this._flipDb) {
-            const TitanDB = require('../database/TitanDB');
-            this._flipDb = new TitanDB({ filePath: path.join(this.watchDir, 'titan_data.wal') });
+    // 🎴 Flip DB: unified async store (titan default | sqlite | mongodb | postgres | mysql).
+    // Config via env: DANPHE_FLIP_DB_TYPE, DANPHE_FLIP_DB_URL, DANPHE_FLIP_DB_FILE,
+    // DANPHE_FLIP_DB_COLLECTIONS (comma list seeded on boot, default 'items').
+    _getFlipStore() {
+        if (!this._flipStorePromise) {
+            const ExternalDB = require('../database/ExternalDB');
+            const type = String(process.env.DANPHE_FLIP_DB_TYPE || 'titan').toLowerCase();
+            const cfg = { type };
+            if (type === 'titan') cfg.filePath = path.join(this.watchDir, 'titan_data.wal');
+            else if (type === 'sqlite') cfg.filePath = process.env.DANPHE_FLIP_DB_FILE || path.join(this.watchDir, 'danphe_flip.sqlite');
+            else cfg.url = process.env.DANPHE_FLIP_DB_URL || process.env.DANPHE_DB_URL || process.env.DANPHE_MONGO_URL || '';
+            this._flipSeed = this._flipSeed || {};
+            this._flipStorePromise = ExternalDB.createDatabase(cfg)
+                .then(async (store) => {
+                    this._flipStore = store;
+                    const cols = String(process.env.DANPHE_FLIP_DB_COLLECTIONS || 'items').split(',').map((s) => s.trim()).filter(Boolean);
+                    for (const c of cols) {
+                        try {
+                            const docs = await store.find(c);
+                            this._flipSeed[c] = docs;
+                            if (docs.length) this._pushSse(JSON.stringify({ type: 'patch', key: c, value: docs }));
+                        } catch (_) {}
+                    }
+                    console.log(`🎴 [FlipDB] backend=${type} ready`);
+                    return store;
+                })
+                .catch((e) => {
+                    console.error(`❌ [FlipDB] init failed (${type}): ${e.message}`);
+                    this._flipStorePromise = null;
+                    throw e;
+                });
         }
-        return this._flipDb;
+        return this._flipStorePromise;
     }
 
     // 🎴 Default FlipCard CRUD delegation: target:save|update|delete|add:<collection>:<id>
     // Runs only when the app handler did not claim the action (handler returns true = handled).
-    _handleFlipTarget(actionStr, values) {
+    async _handleFlipTarget(actionStr, values) {
         const m = String(actionStr).match(/^target:(save|update|delete|add):([^:]*):?(.*)$/);
         if (!m) return false;
         const op = m[1];
         const col = ((m[2] || 'menu').trim()) || 'menu';
         const docId = (m[3] || '').trim();
         try {
-            const db = this._getFlipDb();
+            const store = await this._getFlipStore();
             if (op === 'delete') {
-                db.executeTarget('delete', col, { _id: docId });
+                await store.remove(col, docId);
             } else {
                 const payload = { ...(values || {}) };
                 if (docId) payload._id = docId;
-                db.executeTarget(op === 'add' ? 'add' : 'save', col, payload);
+                await store.put(col, payload);
             }
-            this._pushSse(JSON.stringify({ type: 'patch', key: col, value: db.find(col) }));
+            const docs = await store.find(col);
+            this._flipSeed = this._flipSeed || {};
+            this._flipSeed[col] = docs;
+            this._pushSse(JSON.stringify({ type: 'patch', key: col, value: docs }));
             console.log(`🎴 [FlipTarget] ${op} collection=${col} id=${docId || '(new)'}`);
             return true;
         } catch (e) {
@@ -751,6 +781,8 @@ class DevServer extends EventEmitter {
         if (!process.env.DANPHE_AUTH_TOKEN) {
             console.warn('⚠️ [DevServer] DANPHE_AUTH_TOKEN not set - LAN/dev mode (endpoints unauthenticated). Set DANPHE_AUTH_TOKEN before any public exposure.');
         }
+        // 🎴 Warm the flip DB store (and its seed cache) at HTTP start; failures are logged, never fatal.
+        try { this._getFlipStore().catch(() => {}); } catch (_) {}
 
         this.httpServer = http.createServer((req, res) => {
             // Gzip compression for text responses (page HTML ~173KB raw -> ~31KB on wire)
@@ -1908,12 +1940,11 @@ class DevServer extends EventEmitter {
                     webInitialState['10'] = routeCode;
                     webInitialState['bus:10'] = routeCode;
 
-                    // 🎴 Flip collection seed: hydrate flip-card lists from TitanDB on first paint
+                    // 🎴 Flip collection seed: hydrate flip-card lists from the flip DB cache on first paint
                     try {
-                        const fdb = this._getFlipDb();
-                        for (const colName of fdb.collections.keys()) {
-                            const docs = fdb.find(colName);
-                            if (docs.length) webInitialState[colName] = docs;
+                        const seed = this._flipSeed || {};
+                        for (const colName of Object.keys(seed)) {
+                            if (seed[colName] && seed[colName].length) webInitialState[colName] = seed[colName];
                         }
                     } catch (_) {}
 
