@@ -90,8 +90,11 @@ class DolphinServer extends EventEmitter {
 
                     // 3. ⚡ Titan-Bus Stream: 'TB' (0x5442) - Supports both 6-byte register frames & 24-byte macro packets
                     if (accumulated[0] === 0x54 && accumulated[1] === 0x42) {
-                        // Check if 6-byte register packet (common in titan-bus & diodes)
-                        if (accumulated.length >= 6 && accumulated[2] !== 0x00 && accumulated[3] !== 0x02) {
+                        // Macro frames carry TITAN_VER (0x02) at [2]; 6-byte TB register
+                        // packets carry the register number there. Version byte wins:
+                        // macro packets wait for the full 24-byte header.
+                        const isMacro = accumulated.length >= 3 && accumulated[2] === 0x02;
+                        if (!isMacro && accumulated.length >= 6) {
                             const reg = accumulated.readUInt16BE(2);
                             const val = accumulated.readInt16BE(4);
                             const sisoPacket = accumulated.slice(0, 6);
