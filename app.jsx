@@ -10,38 +10,40 @@ export default function App() {
       
       {/* 🐬 DolphinCSS Clean Responsive Web Navbar with Frosted Glass Blur */}
       <header className="w-full card glass sticky top-0 z-50 p-3" style={{ borderRadius: '0px 0px 20px 20px', borderTop: 'none' }}>
-        <div className="max-w-4xl mx-auto px-2 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl filled fx-crystal glow flex items-center justify-center text-white font-black text-xl">
-              🦅
+        <div className="max-w-4xl mx-auto px-2 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3" style={{ minWidth: 0, flex: '1 1 auto' }}>
+            <div className="w-10 h-10 rounded-xl filled fx-crystal glow flex items-center justify-center text-white flex-shrink-0">
+              <icon name="mountain_peak" size={20} />
             </div>
-            <div className="flex flex-col">
-              <span className="text-sm font-black tracking-tight text-white flex items-center gap-2">
+            <div className="flex flex-col" style={{ minWidth: 0 }}>
+              <span className="text-sm font-black tracking-tight text-white flex flex-wrap items-center gap-2" style={{ minWidth: 0 }}>
                 Danphe Web
-                <span className="badge fx-holo">
+                <span className="badge fx-holo" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                   DolphinCSS 2.0 • सगरमाथा वालपेपर
                 </span>
               </span>
-              <span className="text-[11px] text-slate-300">
+              <span className="block text-[11px] text-slate-300" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 Pure Hardware-Mapped Web Architecture
               </span>
             </div>
           </div>
 
           {/* Web Navigation Controls via DolphinCSS Semantic Classes */}
-          <nav className="flex items-center gap-2">
+          <nav className="flex items-center gap-2 flex-shrink-0">
             <button
               tx={nav.home}
               className="filled fx-neon sm glow cursor-pointer flex items-center gap-1.5"
+              style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
             >
-              <span>🏠</span>
+              <icon name="home" size={16} />
               <span>गृहपृष्ठ</span>
             </button>
             <button
               tx={nav.settings}
               className="filled fx-aurora sm glow cursor-pointer flex items-center gap-1.5"
+              style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
             >
-              <span>⚙️</span>
+              <icon name="settings" size={16} />
               <span>सेटिङ</span>
             </button>
           </nav>

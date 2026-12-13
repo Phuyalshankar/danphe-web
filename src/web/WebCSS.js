@@ -77,10 +77,29 @@ class WebCSS {
         }
 
         .theme-light .card.glass, body.bg-light .card.glass, [data-theme-mode="light"] .card.glass {
-            background: linear-gradient(135deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.72) 100%) !important;
-            backdrop-filter: blur(28px) !important;
-            -webkit-backdrop-filter: blur(28px) !important;
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.28) 100%) !important;
+            backdrop-filter: blur(18px) saturate(160%) !important;
+            -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
             border: 1px solid rgba(255, 255, 255, 0.9) !important;
+            box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.10), inset 0 1px 2px 0 #ffffff, 0 0 25px rgba(56, 189, 248, 0.20) !important;
+        }
+
+        [data-theme-mode="light"] {
+            --color-surface: rgba(255, 255, 255, 0.75) !important;
+            --color-text: #0f172a !important;
+        }
+
+        .theme-light .fx-glass, body.bg-light .fx-glass, [data-theme-mode="light"] .fx-glass,
+        .theme-light .glass-wave, body.bg-light .glass-wave, [data-theme-mode="light"] .glass-wave {
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.28) 100%) !important;
+            backdrop-filter: blur(18px) saturate(160%) !important;
+            -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.9) !important;
+            color: #0f172a !important;
+            box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.10), inset 0 1px 2px 0 #ffffff, 0 0 25px rgba(56, 189, 248, 0.20) !important;
+        }
+
+        .theme-light .glass.glow, body.bg-light .glass.glow, [data-theme-mode="light"] .glass.glow {
             box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.10), inset 0 1px 2px 0 #ffffff, 0 0 25px rgba(56, 189, 248, 0.20) !important;
         }
 
@@ -162,9 +181,9 @@ class WebCSS {
 
         /* 🧊 DolphinCSS Authentic Translucent Glass Engine with Rich Darker Opacity */
         .glass, .card.glass {
-            background: linear-gradient(135deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.02) 100%), rgba(10, 16, 32, 0.82) !important;
-            backdrop-filter: blur(28px) !important;
-            -webkit-backdrop-filter: blur(28px) !important;
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 100%), rgba(15, 23, 42, 0.45) !important;
+            backdrop-filter: blur(18px) saturate(160%) !important;
+            -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
             border: 1px solid rgba(255, 255, 255, 0.18) !important;
             box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.6), inset 0 1px 1px 0 rgba(255, 255, 255, 0.3) !important;
         }
@@ -282,9 +301,9 @@ class WebCSS {
         }
 
         .fx-glass, .glass-wave {
-            background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 100%), rgba(10, 16, 32, 0.82) !important;
-            backdrop-filter: blur(28px) !important;
-            -webkit-backdrop-filter: blur(28px) !important;
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 100%), rgba(15, 23, 42, 0.45) !important;
+            backdrop-filter: blur(18px) saturate(160%) !important;
+            -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
             border: 1px solid rgba(255, 255, 255, 0.22) !important;
             box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.6), inset 0 1px 1px 0 rgba(255, 255, 255, 0.3) !important;
             color: #ffffff !important;

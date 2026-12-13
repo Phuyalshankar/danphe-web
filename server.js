@@ -27,6 +27,10 @@ try {
 
     const tx = (addr, val) => {
         const key = String(addr);
+        if (!stateMap.has(key) && stateMap.size >= 10000) {
+            console.warn(`⚠️ [State TX] Register cap 10000 reached, dropping new key: ${key}`);
+            return;
+        }
         stateMap.set(key, val);
         console.log(`📡 [State TX] ${key} = ${val}`);
         if (typeof addr === 'number' || (!isNaN(Number(addr)) && !String(addr).includes(':'))) {
@@ -35,12 +39,7 @@ try {
             devServer.broadcastRegister(numAddr, numVal);
         }
         // Broadcast SSE patch to all browser clients
-        if (devServer.sseClients && devServer.sseClients.length > 0) {
-            const sseData = JSON.stringify({ type: 'patch', key: key, value: val });
-            devServer.sseClients.forEach(client => {
-                try { client.write(`data: ${sseData}\n\n`); } catch(e) {}
-            });
-        }
+        devServer._pushSse(JSON.stringify({ type: 'patch', key: key, value: val }));
     };
 
     const rx = (addr) => {

@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "jsx": "preserve",
+    "checkJs": false,
+    "allowSyntheticDefaultImports": true
+  },
+  "include": [
+    "src/**/*.js",
+    "src/**/*.jsx",
+    "pages/**/*.jsx",
+    "components/**/*.jsx",
+    "app.jsx",
+    "test/**/*.js"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    ".screenshots"
+  ]
+}

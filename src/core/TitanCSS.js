@@ -687,7 +687,7 @@ body { font-family: ui-monospace, system-ui, -apple-system, sans-serif; backgrou
 .font-mono { font-family: ui-monospace, Menlo, Consolas, monospace; } .font-bold { font-weight: 700; } .font-black { font-weight: 900; }
 .uppercase { text-transform: uppercase; } .select-none { user-select: none; } .cursor-pointer { cursor: pointer; }
 .shadow-2xl { box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5); }
-.card-glass { background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 16px; backdrop-filter: blur(16px); }
+.card-glass { background: rgba(15, 23, 42, 0.45); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 16px; backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); }
 .titan-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 1rem; padding: 1.5rem; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5); }
 .titan-btn { background: #2563eb; color: #fff; border: none; padding: 0.5rem 1rem; border-radius: 0.5rem; font-weight: 500; cursor: pointer; transition: transform 0.1s; display: inline-flex; align-items: center; justify-content: center; }
 .titan-btn:active { transform: scale(0.96); }

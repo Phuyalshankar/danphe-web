@@ -6,7 +6,7 @@ export default function SettingsPage() {
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl filled fx-crystal flex items-center justify-center">
-              <span className="text-base">⚙️</span>
+              <icon name="settings" size={18} />
             </div>
             <div className="flex flex-col">
               <span className="text-xs font-black uppercase tracking-wider text-white">
@@ -24,14 +24,14 @@ export default function SettingsPage() {
 
         {/* Live Alert Notification Banner */}
         <div rx="alert_msg" className="w-full card outlined p-3.5 text-xs font-medium flex items-center gap-2 rounded-xl text-sky-300">
-          <span>ℹ️</span>
+          <icon name="info_circle" size={16} />
           <span>कुनै पनि बटन थिचेर सेटिङ वा हिमालयन थिम परिवर्तन गर्नुहोस्।</span>
         </div>
 
         {/* 🏔️ नेपाली हिमालयन हेरिटेज थिमहरू (Himalayan Heritage Themes) */}
         <div className="w-full space-y-2 pt-2 border-t border-slate-800">
           <span className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-1.5">
-            <span>🎨</span>
+            <icon name="3_way_color_wheel" size={16} />
             <span>नेपाली हिमालयन हेरिटेज थिमहरू (Heritage Gradients)</span>
           </span>
           <p className="text-[11px] text-slate-300">
@@ -43,7 +43,7 @@ export default function SettingsPage() {
               className="p-3 rounded-xl cursor-pointer text-xs font-black shadow-lg transition-transform active:scale-95 flex flex-col items-center gap-1 border border-white/20"
               style={{ background: 'linear-gradient(45deg, #10b981 0%, #3b82f6 25%, #8b5cf6 50%, #f97316 75%, #ef4444 100%)', color: '#ffffff' }}
             >
-              <span className="text-base">🦅</span>
+              <icon name="feather_quill" size={20} />
               <span>डाँफे (Danphe)</span>
             </button>
 
@@ -52,7 +52,7 @@ export default function SettingsPage() {
               className="p-3 rounded-xl cursor-pointer text-xs font-black shadow-lg transition-transform active:scale-95 flex flex-col items-center gap-1 border border-white/20"
               style={{ background: 'linear-gradient(135deg, #be123c 0%, #e11d48 50%, #fbcfe8 100%)', color: '#ffffff' }}
             >
-              <span className="text-base">🌺</span>
+              <icon name="spring_flower" size={20} />
               <span>लालीगुराँस (Laligurans)</span>
             </button>
 
@@ -61,7 +61,7 @@ export default function SettingsPage() {
               className="p-3 rounded-xl cursor-pointer text-xs font-black shadow-lg transition-transform active:scale-95 flex flex-col items-center gap-1 border border-white/20"
               style={{ background: 'linear-gradient(135deg, #0f172a 0%, #0369a1 50%, #38bdf8 100%)', color: '#ffffff' }}
             >
-              <span className="text-base">🏔️</span>
+              <icon name="mountain_peak" size={20} />
               <span>सगरमाथा (Gradient)</span>
             </button>
 
@@ -70,7 +70,7 @@ export default function SettingsPage() {
               className="p-3 rounded-xl cursor-pointer text-xs font-black shadow-lg transition-transform active:scale-95 flex flex-col items-center gap-1 border border-sky-400"
               style={{ background: 'linear-gradient(rgba(0,0,0,0.3), rgba(0,0,0,0.6)), url("/assets/sagarmatha.jpg") center/cover', color: '#ffffff' }}
             >
-              <span className="text-base">📸</span>
+              <icon name="camera_flip" size={20} />
               <span>सगरमाथा (Photo)</span>
             </button>
 
@@ -79,7 +79,7 @@ export default function SettingsPage() {
               className="p-3 rounded-xl cursor-pointer text-xs font-black shadow-lg transition-transform active:scale-95 flex flex-col items-center gap-1 border border-white/20"
               style={{ background: 'linear-gradient(135deg, #042f2e 0%, #0d9488 50%, #5eead4 100%)', color: '#ffffff' }}
             >
-              <span className="text-base">🌊</span>
+              <icon name="ocean_waves" size={20} />
               <span>तिलिचो (Tilicho)</span>
             </button>
 
@@ -88,7 +88,7 @@ export default function SettingsPage() {
               className="p-3 rounded-xl cursor-pointer text-xs font-black shadow-lg transition-transform active:scale-95 flex flex-col items-center gap-1 border border-slate-300"
               style={{ background: 'linear-gradient(135deg, #ffffff 0%, #e2e8f0 50%, #cbd5e1 100%)', color: '#0f172a' }}
             >
-              <span className="text-base">☀️</span>
+              <icon name="sun_bright" size={20} />
               <span>उज्यालो (Light)</span>
             </button>
           </div>
@@ -107,7 +107,7 @@ export default function SettingsPage() {
               tx="power:toggle"
               className="filled fx-neon sm glow cursor-pointer flex items-center gap-1.5 text-white"
             >
-              <span>⚡</span>
+              <icon name="lightning_zap" size={16} />
               <span className="font-bold text-xs">पावर टगल</span>
             </button>
           </div>
@@ -124,7 +124,7 @@ export default function SettingsPage() {
               tx="theme:toggle"
               className="filled fx-aurora sm glow cursor-pointer flex items-center gap-1.5 text-white"
             >
-              <span>🌓</span>
+              <icon name="moon_crescent" size={16} />
               <span className="font-bold text-xs">अर्को थिम</span>
             </button>
           </div>
@@ -139,7 +139,7 @@ export default function SettingsPage() {
               tx="alert:test"
               className="filled fx-flare sm glow cursor-pointer flex items-center gap-1.5 text-white"
             >
-              <span>🔔</span>
+              <icon name="bell" size={16} />
               <span className="font-bold text-xs">सूचना पठाउनुहोस्</span>
             </button>
           </div>
@@ -154,7 +154,7 @@ export default function SettingsPage() {
               tx="data:reset"
               className="filled fx-metal sm glow cursor-pointer flex items-center gap-1.5 text-white"
             >
-              <span>🔄</span>
+              <icon name="power_reset" size={16} />
               <span className="font-bold text-xs">रिसेट गर्नुहोस्</span>
             </button>
           </div>
@@ -164,7 +164,7 @@ export default function SettingsPage() {
         <div className="w-full space-y-3 pt-4 border-t border-slate-800">
           <div className="flex items-center justify-between">
             <span className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-1.5">
-              <span>🔮</span>
+              <icon name="sparkles_magic" size={16} />
               <span>DolphinCSS स्पेशल FX भेरियन्टहरू (12 Special FX Variants)</span>
             </span>
             <span className="badge fx-holo font-mono text-[10px]">
@@ -180,7 +180,7 @@ export default function SettingsPage() {
               tx="fx::crystal"
               className="filled fx-crystal md glow cursor-pointer flex flex-col items-center gap-1 py-3 text-white text-xs font-bold"
             >
-              <span className="text-lg">💎</span>
+              <icon name="snowflake_crystal" size={22} />
               <span>fx-crystal</span>
               <span className="text-[10px] text-slate-300 font-mono">Prismatic Glass</span>
             </button>
@@ -189,7 +189,7 @@ export default function SettingsPage() {
               tx="fx::neon"
               className="filled fx-neon md glow cursor-pointer flex flex-col items-center gap-1 py-3 text-white text-xs font-bold"
             >
-              <span className="text-lg">⚡</span>
+              <icon name="lightning_zap" size={22} />
               <span>fx-neon</span>
               <span className="text-[10px] text-sky-300 font-mono">Cyber Neon Glow</span>
             </button>
@@ -198,7 +198,7 @@ export default function SettingsPage() {
               tx="fx::aurora"
               className="filled fx-aurora md glow cursor-pointer flex flex-col items-center gap-1 py-3 text-white text-xs font-bold"
             >
-              <span className="text-lg">🌌</span>
+              <icon name="moon_stars_night" size={22} />
               <span>fx-aurora</span>
               <span className="text-[10px] text-emerald-300 font-mono">Northern Lights</span>
             </button>
@@ -207,7 +207,7 @@ export default function SettingsPage() {
               tx="fx::cyber"
               className="filled fx-cyber md glow cursor-pointer flex flex-col items-center gap-1 py-3 text-white text-xs font-bold"
             >
-              <span className="text-lg">🌐</span>
+              <icon name="globe" size={22} />
               <span>fx-cyber</span>
               <span className="text-[10px] text-purple-300 font-mono">Grid Circuit</span>
             </button>
@@ -216,7 +216,7 @@ export default function SettingsPage() {
               tx="fx::holo"
               className="filled fx-holo md glow cursor-pointer flex flex-col items-center gap-1 py-3 text-white text-xs font-bold"
             >
-              <span className="text-lg">💿</span>
+              <icon name="compact-disc" size={22} />
               <span>fx-holo</span>
               <span className="text-[10px] text-pink-300 font-mono">Matrix Shimmer</span>
             </button>
@@ -225,7 +225,7 @@ export default function SettingsPage() {
               tx="fx::flare"
               className="filled fx-flare md glow cursor-pointer flex flex-col items-center gap-1 py-3 text-white text-xs font-bold"
             >
-              <span className="text-lg">☀️</span>
+              <icon name="sun_bright" size={22} />
               <span>fx-flare</span>
               <span className="text-[10px] text-amber-300 font-mono">Solar Corona</span>
             </button>
@@ -234,7 +234,7 @@ export default function SettingsPage() {
               tx="fx::aqua"
               className="filled fx-aqua md glow cursor-pointer flex flex-col items-center gap-1 py-3 text-white text-xs font-bold"
             >
-              <span className="text-lg">🌊</span>
+              <icon name="ocean_waves" size={22} />
               <span>fx-aqua</span>
               <span className="text-[10px] text-cyan-300 font-mono">Deep Abyssal</span>
             </button>
@@ -243,7 +243,7 @@ export default function SettingsPage() {
               tx="fx::nebula"
               className="filled fx-nebula md glow cursor-pointer flex flex-col items-center gap-1 py-3 text-white text-xs font-bold"
             >
-              <span className="text-lg">✨</span>
+              <icon name="sparkles_magic" size={22} />
               <span>fx-nebula</span>
               <span className="text-[10px] text-violet-300 font-mono">Cosmic Stardust</span>
             </button>
@@ -252,7 +252,7 @@ export default function SettingsPage() {
               tx="fx::metal"
               className="filled fx-metal md glow cursor-pointer flex flex-col items-center gap-1 py-3 text-white text-xs font-bold"
             >
-              <span className="text-lg">🛡️</span>
+              <icon name="shield_check" size={22} />
               <span>fx-metal</span>
               <span className="text-[10px] text-slate-300 font-mono">Liquid Titanium</span>
             </button>
@@ -261,7 +261,7 @@ export default function SettingsPage() {
               tx="fx::rainbow"
               className="filled fx-rainbow md glow cursor-pointer flex flex-col items-center gap-1 py-3 text-white text-xs font-bold"
             >
-              <span className="text-lg">🌈</span>
+              <icon name="rainbow_arc" size={22} />
               <span>fx-rainbow</span>
               <span className="text-[10px] text-yellow-300 font-mono">Spectrum Wave</span>
             </button>
@@ -270,7 +270,7 @@ export default function SettingsPage() {
               tx="fx::glass"
               className="filled fx-glass md glow cursor-pointer flex flex-col items-center gap-1 py-3 text-white text-xs font-bold"
             >
-              <span className="text-lg">🧊</span>
+              <icon name="water_droplets" size={22} />
               <span>fx-glass</span>
               <span className="text-[10px] text-slate-300 font-mono">Liquid Frosted</span>
             </button>
@@ -279,7 +279,7 @@ export default function SettingsPage() {
               tx="fx::float"
               className="filled fx-float md glow cursor-pointer flex flex-col items-center gap-1 py-3 text-white text-xs font-bold"
             >
-              <span className="text-lg">🛸</span>
+              <icon name="rocket_launch" size={22} />
               <span>fx-float</span>
               <span className="text-[10px] text-sky-300 font-mono">Quantum Lift</span>
             </button>

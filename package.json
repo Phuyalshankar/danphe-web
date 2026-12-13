@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Pure Clean Reactive Web Framework: Zero-VDOM JSX, DolphinCSS, Circuits, and Titan-Bus",
   "main": "src/index.js",
+  "types": "types/index.d.ts",
   "bin": {
     "danphe": "./bin/danphe.js",
     "danphe-web": "./bin/danphe.js"
@@ -16,9 +17,12 @@
   },
   "homepage": "https://github.com/Phuyalshankar/danphe-web#readme",
   "scripts": {
-    "test": "node tests/test_danphe_native_pipeline.js",
+    "test": "node test/test_danphe_native_pipeline.js",
     "dev": "node server.js 7080 7081",
     "start": "node server.js 7080 7081"
+  },
+  "engines": {
+    "node": ">=18.0.0"
   },
   "dependencies": {
     "dolphincss": "^1.4.6"

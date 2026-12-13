@@ -5,7 +5,7 @@ export default function InputCarrierCard() {
       <div className="flex items-center justify-between border-b border-slate-800 pb-3">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl filled fx-cyber flex items-center justify-center">
-            <span className="text-base">🗄️</span>
+            <icon name="database" size={18} />
           </div>
           <div className="flex flex-col">
             <span className="text-xs font-black uppercase tracking-wider text-white">डेटा प्रविष्टि (Data Input)</span>
@@ -36,7 +36,7 @@ export default function InputCarrierCard() {
             tx="form::save"
             className="filled fx-crystal md glow cursor-pointer flex items-center gap-2 text-white"
           >
-            <span>💾</span>
+            <icon name="save" size={16} />
             <span className="font-bold text-xs">सेभ गर्नुहोस्</span>
           </button>
         </div>

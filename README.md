@@ -117,10 +117,10 @@ my-danphe-app/
 
 ```bash
 # सबै टेस्टहरू चलाउन:
-node tests/run_all.js
-node tests/test_communicator_server.js
-node tests/test_modular_lexer_parser.js
-node tests/test_titan_tcp_relay.js
+node test/run_all.js
+node test/test_communicator_server.js
+node test/test_modular_lexer_parser.js
+node test/test_titan_tcp_relay.js
 ```
 
 ---

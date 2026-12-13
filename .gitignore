@@ -1,14 +1,28 @@
+# Node / npm
 node_modules/
-.danphe-android/
+npm-debug.log*
+*.tgz
+
+# Generated bundles & APKs
 dist/
+*/dist/
+*.dolp
+*.apk
+*.aab
+cloudflared.exe
+
+# Build / scratch
+.danphe-android/
 scratch/
 build/
 .gradle/
 *.log
-*.dolp
+
+# Screenshots & dumps (native-pro convention: .screenshots/)
+.screenshots/
+
+# OS / Editor
 .DS_Store
 Thumbs.db
-
 .vscode/
-
-*.apk
+.idea/

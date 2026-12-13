@@ -1,0 +1,87 @@
+/**
+ * Danphe-Web public types.
+ * The framework runtime is plain JavaScript; these declarations cover the
+ * documented public surface (TitanDB, external DB adapters, icon buckets).
+ * Everything else is intentionally typed loosely (index signature) to avoid
+ * over-promising APIs that evolve with the register engine.
+ */
+
+export interface ExternalDBConfig {
+  type?: 'titan' | 'sqlite' | 'mongodb' | 'mongo' | 'postgres' | 'postgresql' | 'pg' | 'mysql';
+  url?: string;
+  connectionString?: string;
+  filePath?: string;
+  dbName?: string;
+  database?: string;
+  seed?: number;
+  syncWal?: boolean;
+  compactThreshold?: number;
+}
+
+export interface ExternalStore {
+  put(collection: string, doc: Record<string, any>): Promise<any>;
+  get(collection: string, id: string | number): Promise<any | null>;
+  find(collection: string): Promise<any[]>;
+  query(collection: string, filter?: Record<string, any> | ((doc: any) => boolean)): Promise<any[]>;
+  update(collection: string, id: string | number, patch: Record<string, any>): Promise<any | null>;
+  remove(collection: string, id: string | number): Promise<boolean>;
+  close(): Promise<void>;
+}
+
+export declare function createExternalDB(config?: ExternalDBConfig): Promise<ExternalStore>;
+
+export interface TitanDBOptions {
+  filePath?: string;
+  seed?: number;
+  syncWal?: boolean;
+  compactThreshold?: number;
+}
+
+export interface CompactResult {
+  beforeBytes: number;
+  afterBytes: number;
+  liveRecords: number;
+}
+
+export declare class TitanDB {
+  constructor(options?: TitanDBOptions);
+  put(collection: string, doc: Record<string, any>): any;
+  get(id: string | number): any | null;
+  find(collection?: string): any[];
+  query(collection: string, filter?: Record<string, any> | ((doc: any) => boolean)): any[];
+  update(id: string | number, patch: Record<string, any>): any | null;
+  remove(id: string | number): boolean;
+  findRelated(collection: string, foreignKeyField: string, foreignKeyValue: any): any[];
+  join(parentCol: string, childCol: string, joinKey: string, asField?: string): any[];
+  executeTarget(directive: string, collection: string, payload?: Record<string, any>): any;
+  compact(): CompactResult;
+  ingestSerialBytes(buf: Buffer): any;
+  generateRollingToken(epochSec?: number): number;
+  verifyRollingToken(token: number, epochSec?: number): boolean;
+  close(): void;
+}
+
+declare const DanpheWeb: {
+  [key: string]: any;
+  TitanDB: typeof TitanDB;
+  createExternalDB: typeof createExternalDB;
+};
+
+export default DanpheWeb;
+
+// JSX intrinsic support for the Danphe <icon> tag (name string | int id, value buckets, rx binding).
+declare global {
+  namespace JSX {
+    interface IntrinsicElements {
+      icon: {
+        name?: string | number;
+        value?: string | number;
+        rx?: string;
+        size?: number | string;
+        className?: string;
+        style?: any;
+        [key: string]: any;
+      };
+    }
+  }
+}

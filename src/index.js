@@ -117,6 +117,8 @@ module.exports = {
   TitanDiode: core.TitanDiode,
   TitanDataStore: core.TitanDataStore,
   TitanDB: require('./database/TitanDB'),
+  createExternalDB: require('./database/ExternalDB').createDatabase,
+  ExternalDB: require('./database/ExternalDB'),
   TitanMicroBus: core.TitanMicroBus,
   TitanSovereignMedia: core.TitanSovereignMedia,
   TitanMedia: core.TitanMedia,

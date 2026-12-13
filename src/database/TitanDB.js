@@ -34,6 +34,7 @@ class TitanDB {
     this.filePath = options.filePath || defaultPath;
     this.seed = options.seed || 0xA596;
     this.syncWal = options.syncWal !== false;
+    this.compactThreshold = options.compactThreshold !== undefined ? options.compactThreshold : 10 * 1024 * 1024;
 
     // Memory Store: id -> Document
     this.memoryIndex = new Map();
@@ -63,6 +64,10 @@ class TitanDB {
       }
 
       this._fd = fs.openSync(this.filePath, 'a+');
+
+      try {
+        if (this.compactThreshold > 0 && fs.statSync(this.filePath).size > this.compactThreshold) this.compact();
+      } catch (_) {}
     } catch (e) {
       console.error(`[TitanDB] Storage init warning: ${e.message}`);
     }
@@ -108,29 +113,55 @@ class TitanDB {
     }
   }
 
+  _encodeRecord(op, doc) {
+    const payload = Buffer.from(JSON.stringify(doc), 'utf8');
+    const record = Buffer.alloc(7 + payload.length + 1);
+    record[0] = WAL_MAGIC;
+    record[1] = WAL_RECORD_MARKER;
+    record[2] = op;
+    record.writeUInt32BE(payload.length, 3);
+    payload.copy(record, 7);
+
+    // Simple 8-bit checksum
+    let csum = 0;
+    for (let i = 0; i < payload.length; i++) csum = (csum + payload[i]) & 0xFF;
+    record[7 + payload.length] = csum;
+    return record;
+  }
+
   _writeWalRecord(op, doc) {
     if (!this._fd) return;
     try {
-      const jsonStr = JSON.stringify(doc);
-      const payload = Buffer.from(jsonStr, 'utf8');
-      const record = Buffer.alloc(7 + payload.length + 1);
-
-      record[0] = WAL_MAGIC;
-      record[1] = WAL_RECORD_MARKER;
-      record[2] = op;
-      record.writeUInt32BE(payload.length, 3);
-      payload.copy(record, 7);
-
-      // Simple 8-bit checksum
-      let csum = 0;
-      for (let i = 0; i < payload.length; i++) csum = (csum + payload[i]) & 0xFF;
-      record[7 + payload.length] = csum;
-
-      fs.writeSync(this._fd, record, 0, record.length);
+      fs.writeSync(this._fd, this._encodeRecord(op, doc));
       if (this.syncWal) fs.fdatasyncSync(this._fd);
     } catch (err) {
       console.error(`[TitanDB] WAL append error: ${err.message}`);
     }
+  }
+
+  /**
+   * Rewrite the WAL with only live documents (drops superseded updates/deletes).
+   * Safe: writes a temp file, fsyncs, atomically renames over the WAL, reopens fd.
+   */
+  compact() {
+    const liveDocs = [...this.memoryIndex.values()].sort((a, b) => String(a._id).localeCompare(String(b._id)));
+    let beforeBytes = 0;
+    try { beforeBytes = fs.existsSync(this.filePath) ? fs.statSync(this.filePath).size : 0; } catch (_) {}
+
+    const tmpPath = this.filePath + '.compact.tmp';
+    try { if (this._fd) { fs.closeSync(this._fd); this._fd = null; } } catch (_) {}
+
+    const fd = fs.openSync(tmpPath, 'w');
+    for (const doc of liveDocs) fs.writeSync(fd, this._encodeRecord(OP_PUT, doc));
+    fs.fdatasyncSync(fd);
+    fs.closeSync(fd);
+    fs.renameSync(tmpPath, this.filePath);
+    this._fd = fs.openSync(this.filePath, 'a+');
+
+    let afterBytes = 0;
+    try { afterBytes = fs.statSync(this.filePath).size; } catch (_) {}
+    console.log(`[TitanDB] Compacted WAL: ${beforeBytes} -> ${afterBytes} bytes (${liveDocs.length} live records)`);
+    return { beforeBytes, afterBytes, liveRecords: liveDocs.length };
   }
 
   // ═══════════════════════════════════════════════════════════════════════════

@@ -252,27 +252,73 @@ class DolphinWebEngine {
         }
 
         if (rawTag === 'icon') {
-            const iconName = props.name || props.icon || props.className || '';
+            const iconName = String(props.name ?? props.icon ?? props.className ?? ''); // int ids supported: <icon name={5} />
             const webClasses = String(props.className || '').replace(/\s+/g, ' ').trim();
             // Check 557 Inbuilt Mathematical SVG Vectors first (100% Offline)
             if (!this._inbuiltIconsMap) {
                 try {
-                    const iconPath = path.resolve(__dirname, '../../runtime/android/danphe_icons.json');
-                    this._inbuiltIconsMap = fs.existsSync(iconPath) ? JSON.parse(fs.readFileSync(iconPath, 'utf8')) : {};
+                    // Danphe inbuilt icons (560) is a framework-level default asset.
+                    // Resolution order: canonical runtime path, native-pro layout (icons/), local assets.
+                    const candidates = [
+                        path.resolve(__dirname, '../../runtime/android/danphe_icons.json'),
+                        path.resolve(__dirname, '../../icons/danphe_icons.json'),
+                        path.resolve(__dirname, './assets/danphe_icons.json')
+                    ];
+                    const iconPath = candidates.find(p => fs.existsSync(p));
+                    this._inbuiltIconsMap = iconPath ? JSON.parse(fs.readFileSync(iconPath, 'utf8')) : {};
                 } catch (_) {
                     this._inbuiltIconsMap = {};
                 }
             }
             const cleanToken = iconName.replace(/^(fa-(solid|regular|brands)-?|fa-|icon-)/, '').trim().toLowerCase();
-            const iconDef = this._inbuiltIconsMap[cleanToken] 
-                || this._inbuiltIconsMap[cleanToken.replace(/-/g, '_')] 
-                || Object.values(this._inbuiltIconsMap).find(v => v.name === cleanToken || v.name === cleanToken.replace(/-/g, '_'));
+            const findIcon = (tok) => {
+                if (tok === null || tok === undefined) return null;
+                const t = String(tok);
+                if (/^\d+$/.test(t)) return Object.values(this._inbuiltIconsMap).find(v => v.id === Number(t)) || this._inbuiltIconsMap[t] || null;
+                return this._inbuiltIconsMap[t] || Object.values(this._inbuiltIconsMap).find(v => v.name === t);
+            };
+            // Value-bucket icons: <icon name="battery" value={87} /> / <icon value={5} /> (battery default)
+            const bucketFor = (fam, num) => {
+                if (fam === 'battery') return num >= 100 ? 'battery_100' : num >= 75 ? 'battery_75' : num >= 50 ? 'battery_50' : num >= 25 ? 'battery_25' : 'battery_critical';
+                if (fam === 'wifi') return num >= 75 ? 'wifi_full' : num >= 40 ? 'wifi_med' : num > 0 ? 'wifi_low' : 'wifi_off';
+                const steps = [100, 75, 50, 25, 0];
+                for (const s of steps) { if (num >= s && findIcon(fam + '_' + s)) return fam + '_' + s; }
+                return findIcon(fam + '_' + num) ? fam + '_' + num : null;
+            };
+            const numVal = props.value !== undefined && props.value !== null && !isNaN(Number(props.value)) ? Number(props.value) : null;
+            const bindKey = props.rx || props.stateKey || props.statekey || null;
+            const family = cleanToken.replace(/-/g, '_') || (numVal !== null ? 'battery' : '');
+            let iconDef = null;
+            if (numVal !== null && family) {
+                const bucket = bucketFor(family, numVal);
+                if (bucket) iconDef = findIcon(bucket);
+            }
+            if (!iconDef && bindKey && (family === 'battery' || family === 'wifi')) {
+                const sv = stateMap ? (stateMap[bindKey] !== undefined ? stateMap[bindKey] : stateMap['bus:' + bindKey]) : undefined;
+                if (sv !== undefined && sv !== null && !isNaN(Number(sv))) {
+                    const bucket = bucketFor(family, Number(sv));
+                    if (bucket) iconDef = findIcon(bucket);
+                }
+            }
+            if (!iconDef && family) iconDef = findIcon(family);
+            if (!iconDef && cleanToken) iconDef = findIcon(cleanToken.replace(/-/g, '_'));
 
             if (iconDef && iconDef.path) {
                 const sz = props.size ? `${props.size}px` : '28px';
-                return `<span class="inline-flex items-center justify-center shrink-0 ${this._escapeHTML(webClasses)}" style="width:${sz};height:${sz};display:inline-flex;align-items:center;justify-content:center;${this._escapeHTML(inlineStyle)}"><svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${iconDef.path}</svg></span>`;
+                let liveAttrs = '';
+                if (bindKey && (family === 'battery' || family === 'wifi')) {
+                    const levels = family === 'battery' ? ['battery_critical', 'battery_25', 'battery_50', 'battery_75', 'battery_100'] : ['wifi_off', 'wifi_low', 'wifi_med', 'wifi_full'];
+                    const paths = {};
+                    for (const lv of levels) { const d = findIcon(lv); if (d && d.path) paths[lv] = d.path; }
+                    liveAttrs = ` data-icon-family="${this._escapeHTML(family)}" data-icon-key="${this._escapeHTML(String(bindKey))}" data-icon-paths="${this._escapeHTML(JSON.stringify(paths))}"`;
+                }
+                return `<span class="inline-flex items-center justify-center shrink-0 ${this._escapeHTML(webClasses)}" style="width:${sz};height:${sz};display:inline-flex;align-items:center;justify-content:center;${this._escapeHTML(inlineStyle)}"${liveAttrs}><svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${iconDef.path}</svg></span>`;
             }
 
+            if (/^\d+$/.test(cleanToken)) {
+                const sz2 = props.size ? `${props.size}px` : '28px';
+                return `<span class="inline-flex items-center justify-center shrink-0 ${this._escapeHTML(webClasses)}" style="width:${sz2};height:${sz2};display:inline-flex;align-items:center;justify-content:center;${this._escapeHTML(inlineStyle)}"></span>`;
+            }
             const faClass = iconName.startsWith('fa-') || iconName.includes('fa-') ? iconName : `fa-solid fa-${iconName}`;
             return `<i class="${faClass} ${this._escapeHTML(webClasses)}" style="${this._escapeHTML(inlineStyle)}"></i>`;
         }
@@ -603,8 +649,7 @@ class DolphinWebEngine {
     <link rel="stylesheet" href="/dolphincss.css" />
     <link rel="stylesheet" href="/assets/cdn/dolphin-css.css" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
-    <link rel="stylesheet" href="/assets/icons/icons.css" />
-    <link rel="stylesheet" href="/assets/cdn/fa-all.min.css" />
+    <!-- Danphe inbuilt icons render as inline SVG (offline); FontAwesome CDN above is the only icon-font dependency -->
     <style>
         ${WebCSS.getBaseStyles()}
         .titan-flipcard, flip-card { display: block; width: 100%; position: relative; }
@@ -862,10 +907,29 @@ class DolphinWebEngine {
         };
 
         function updateDOM() {
+          // 0. Value-Bound Icons (battery/wifi level auto-swap from numeric register)
+          document.querySelectorAll('[data-icon-family]').forEach(function(el) {
+            var fam = el.getAttribute('data-icon-family');
+            var key = el.getAttribute('data-icon-key');
+            if (!fam || !key) return;
+            var v = state[key] !== undefined ? state[key] : state['bus:' + key];
+            var n = Number(v);
+            if (v === undefined || v === null || isNaN(n)) return;
+            var bucket = null;
+            if (fam === 'battery') bucket = n >= 100 ? 'battery_100' : n >= 75 ? 'battery_75' : n >= 50 ? 'battery_50' : n >= 25 ? 'battery_25' : 'battery_critical';
+            else if (fam === 'wifi') bucket = n >= 75 ? 'wifi_full' : n >= 40 ? 'wifi_med' : n > 0 ? 'wifi_low' : 'wifi_off';
+            if (!bucket) return;
+            var paths = {};
+            try { paths = JSON.parse(el.getAttribute('data-icon-paths') || '{}'); } catch(e) {}
+            var svg = el.querySelector('svg');
+            if (svg && paths[bucket]) svg.innerHTML = paths[bucket];
+          });
+
           // 1. Primitive State Elements (Guarded against Objects & Collections)
           var stateElements = document.querySelectorAll('[data-state-key]');
           stateElements.forEach(function(el) {
             if (el.hasAttribute('collection') || el.hasAttribute('data-collection')) return;
+            if (el.hasAttribute('data-icon-family')) return;
             var key = el.getAttribute('data-state-key');
             if (key && state[key] !== undefined) {
               var sVal = state[key];
@@ -912,6 +976,7 @@ class DolphinWebEngine {
           var rxElements = document.querySelectorAll('[data-rx], [rx]');
           rxElements.forEach(function(el) {
             if (el.hasAttribute('collection') || el.hasAttribute('data-collection')) return;
+            if (el.hasAttribute('data-icon-family')) return;
             var rxVal = el.getAttribute('data-rx') || el.getAttribute('rx');
             if (rxVal) {
               // 1. Direct state key check (e.g. 'counter::value', 'power_status', 'theme_label', 'alert_msg')

@@ -68,7 +68,7 @@ module.exports = {
   TitanTimelineEngine,
   TitanClockPulse,
   TitanDataStore,
-  TitanDB: require('./TitanDB'),
+  TitanDB: require('../database/TitanDB'),
   TitanBusBridge,
   TitanRemoteBridge,
   TitanNativeBridge,

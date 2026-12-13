@@ -53,10 +53,10 @@ button.motion:active, [role="button"].motion:active { transform: scale(0.96); }
 
 /* 4. Glass Surface */
 .glass {
-  background: rgba(15, 23, 42, 0.75) !important;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  background: rgba(15, 23, 42, 0.45) !important;
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
 }
 
 /* 5. Nested Indentation */

@@ -6,6 +6,7 @@ const path  = require('path');
 const os    = require('os');
 const net   = require('net');
 const dgram = require('dgram');
+const zlib  = require('zlib');
 const { EventEmitter } = require('events');
 
 let titanBusClient = null;
@@ -70,6 +71,7 @@ class DolphinServer extends EventEmitter {
 
             socket.on('data', (data) => {
                 accumulated = Buffer.concat([accumulated, data]);
+                if (accumulated.length > 1024 * 1024) { socket.destroy(); return; }
 
                 while (accumulated.length >= 2) {
                     // 1. ⚡ Micro SISO 6-byte Stream: 'SI' (0x5349)
@@ -184,6 +186,16 @@ class DolphinServer extends EventEmitter {
                 this.compatServer.on('error', () => {});
             } catch (_) {}
         }
+    }
+
+    stop() {
+        for (const dev of this.devices.values()) {
+            try { dev.socket.destroy(); } catch (_) {}
+        }
+        this.devices.clear();
+        this.extensionMap.clear();
+        try { this.server.close(); } catch (_) {}
+        try { this.compatServer.close(); } catch (_) {}
     }
 
     sendToDevice(id, data, opcode) {
@@ -332,6 +344,17 @@ class DevServer extends EventEmitter {
         console.log('🔗 [Danphe DevServer] App action handler attached');
     }
 
+    _pushSse(data) {
+        if (!this.sseClients || this.sseClients.length === 0) return;
+        for (const client of [...this.sseClients]) {
+            try { client.write(`data: ${data}\n\n`); } catch (_) {
+                const idx = this.sseClients.indexOf(client);
+                if (idx >= 0) this.sseClients.splice(idx, 1);
+                this._sseClients.delete(client);
+            }
+        }
+    }
+
     patchState(deviceId, key, value, excludeId = null) {
         if (!key || key === 'undefined' || key === 'null' || key === 'value') return;
         const keyBuf = Buffer.from(String(key), 'utf8');
@@ -348,12 +371,7 @@ class DevServer extends EventEmitter {
         }
 
         // Live SSE push to connected web clients
-        if (this.sseClients && this.sseClients.length > 0) {
-            const sseData = JSON.stringify({ type: 'patch', key, value });
-            this.sseClients.forEach(client => {
-                try { client.write(`data: ${sseData}\n\n`); } catch(e) {}
-            });
-        }
+        this._pushSse(JSON.stringify({ type: 'patch', key, value }));
     }
 
     broadcastRegister(reg, val) {
@@ -369,12 +387,7 @@ class DevServer extends EventEmitter {
             this.server.broadcastRegister(targetReg, targetVal);
         }
 
-        if (this.sseClients && this.sseClients.length > 0) {
-            const sseData = JSON.stringify({ type: 'register', reg: targetReg, val: targetVal });
-            this.sseClients.forEach(client => {
-                try { client.write(`data: ${sseData}\n\n`); } catch(e) {}
-            });
-        }
+        this._pushSse(JSON.stringify({ type: 'register', reg: targetReg, val: targetVal }));
     }
 
     async start() {
@@ -431,12 +444,7 @@ class DevServer extends EventEmitter {
             }
 
             // Push register update to web SSE clients
-            if (this.sseClients && this.sseClients.length > 0) {
-                const sseData = JSON.stringify({ type: 'register', reg, val });
-                this.sseClients.forEach(client => {
-                    try { client.write(`data: ${sseData}\n\n`); } catch(e) {}
-                });
-            }
+            this._pushSse(JSON.stringify({ type: 'register', reg, val }));
         });
 
         this.server.on('titanMacroPacket', ({ id, raw }) => {
@@ -556,6 +564,21 @@ class DevServer extends EventEmitter {
         this.emit('ready');
     }
 
+    stop() {
+        try { clearTimeout(this._compileTimer); } catch (_) {}
+        try { this._watcher?.close(); } catch (_) {}
+        this._watcher = null;
+        try { this._udpServer?.close(); } catch (_) {}
+        try { this.server?.stop(); } catch (_) {}
+        for (const c of [...(this.sseClients || [])]) { try { c.end(); } catch (_) {} }
+        this.sseClients = [];
+        this._sseClients.clear();
+        if (this.httpServer) {
+            try { this.httpServer.close(); } catch (_) {}
+            this.httpServer = null;
+        }
+    }
+
     pushReload(bundle) {
         if (bundle && bundle.length > 0) {
             this._bundle = bundle;
@@ -579,7 +602,9 @@ class DevServer extends EventEmitter {
 
         const recompileAndPush = () => {
             clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(() => {
+            debounceTimer = this._compileTimer = setTimeout(() => {
+                if (this._compiling) return;
+                this._compiling = true;
                 console.log(`\n⚡ [HotPatch Watcher] Change detected, compiling new bundle...`);
                 try {
                     // Bust require cache for all project files so updated pages/components are freshly evaluated
@@ -611,20 +636,17 @@ class DevServer extends EventEmitter {
                     console.log(`🚀 [HotPatch Watcher] Pushed new bundle (${this._bundle.length} bytes, screens: [${screenNames}]) to ${sent} connected device(s)!`);
 
                     // Live SSE push to connected web browsers
-                    if (this.sseClients && this.sseClients.length > 0) {
-                        this.sseClients.forEach(c => {
-                            try { c.write(`data: ${JSON.stringify({ type: 'reload' })}\n\n`); } catch(_) {}
-                        });
-                    }
+                    this._pushSse(JSON.stringify({ type: 'reload' }));
                 } catch (err) {
                     console.error(`❌ [HotPatch Watcher] Compilation error: ${err.message}`);
                 }
+                this._compiling = false;
             }, 150);
         };
         this.recompileAndPush = recompileAndPush;
 
         try {
-            fs.watch(path.dirname(appPath), { recursive: true }, (eventType, filename) => {
+            this._watcher = fs.watch(path.dirname(appPath), { recursive: true }, (eventType, filename) => {
                 if (!filename) return;
                 const fn = filename.replace(/\\/g, '/');
                 if (fn.includes('node_modules') || fn.includes('.dolphin-android') || fn.includes('.danphe-android') || fn.includes('dist/') || fn.includes('data/') || fn.includes('build/') || fn.includes('.git')) return;
@@ -634,7 +656,7 @@ class DevServer extends EventEmitter {
             });
         } catch (e) {
             try {
-                fs.watch(appPath, () => recompileAndPush());
+                this._watcher = fs.watch(appPath, () => recompileAndPush());
             } catch (err2) {
                 console.warn(`⚠️ Could not attach fs.watch: ${err2.message}`);
             }
@@ -677,14 +699,69 @@ class DevServer extends EventEmitter {
     }
 
     _startHTTP() {
+        const CORS_ORIGIN = process.env.DANPHE_CORS_ORIGIN || '*';
         const cors = (res) => {
-            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.setHeader('Access-Control-Allow-Origin', CORS_ORIGIN);
             res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-            res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Device-Id');
+            res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Device-Id, X-Danphe-Token');
         };
+        const isAuthorized = (req) => {
+            const token = process.env.DANPHE_AUTH_TOKEN || '';
+            if (!token) return true;
+            if (req.headers['x-danphe-token'] === token) return true;
+            try {
+                const qs = new URL(req.url, 'http://localhost').searchParams;
+                if (qs.get('token') === token) return true;
+            } catch (_) {}
+            return false;
+        };
+        if (!process.env.DANPHE_AUTH_TOKEN) {
+            console.warn('⚠️ [DevServer] DANPHE_AUTH_TOKEN not set - LAN/dev mode (endpoints unauthenticated). Set DANPHE_AUTH_TOKEN before any public exposure.');
+        }
 
         this.httpServer = http.createServer((req, res) => {
+            // Gzip compression for text responses (page HTML ~173KB raw -> ~31KB on wire)
+            const _acceptsGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
+            const _origWriteHead = res.writeHead.bind(res);
+            res.writeHead = function(...wa) {
+                try {
+                    const headers = wa[1];
+                    if (_acceptsGzip && headers && typeof headers === 'object' && !Array.isArray(headers)) {
+                        const ct = String(headers['Content-Type'] || headers['content-type'] || '');
+                        // Engine HTML/CSS responses are always >>1024 bytes, so marking at writeHead time is safe.
+                        if (/(text\/html|text\/css)/.test(ct)) {
+                            delete headers['Content-Length'];
+                            delete headers['content-length'];
+                            headers['Content-Encoding'] = 'gzip';
+                            headers['Vary'] = 'Accept-Encoding';
+                            res._danpheGzip = true;
+                        }
+                    }
+                } catch (_) {}
+                return _origWriteHead(...wa);
+            };
+            const _origEnd = res.end.bind(res);
+            res.end = function(...args) {
+                try {
+                    const body = args[0];
+                    if (res._danpheGzip && body && (typeof body === 'string' || Buffer.isBuffer(body)) && body.length > 1024) {
+                        args[0] = zlib.gzipSync(Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8'));
+                    }
+                } catch (_) {}
+                return _origEnd(...args);
+            };
+
             if (req.method === 'OPTIONS') { cors(res); res.writeHead(204); res.end(); return; }
+
+            const _route = req.url.split('?')[0];
+            const _sensitive = (req.method === 'POST' && (_route === '/action' || _route === '/upload' || _route === '/api/upload')) ||
+                               (req.method === 'GET' && (_route === '/dashboard' || _route === '/admin'));
+            if (_sensitive && !isAuthorized(req)) {
+                cors(res);
+                res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: 'UNAUTHORIZED', hint: 'Set header x-danphe-token or ?token= to DANPHE_AUTH_TOKEN' }));
+                return;
+            }
 
             let url = req.url.split('?')[0];
             if (url.length > 1 && url.endsWith('/')) url = url.slice(0, -1);
@@ -723,7 +800,7 @@ class DevServer extends EventEmitter {
 
             // 1. Direct Live Web App (Root: http://localhost:7080/)
             if (url === '' || url === '/' || url === '/web' || url === '/app') {
-                const html = this._renderWebApp();
+                const html = this._renderWebApp('home');
                 res.writeHead(200, {
                     'Content-Type': 'text/html; charset=utf-8',
                     'Content-Length': Buffer.byteLength(html)
@@ -746,7 +823,7 @@ class DevServer extends EventEmitter {
 
             // 2. Direct Live Web App (http://localhost:9090/)
             if (url === '/' || url === '/web' || url === '/app') {
-                const html = this._renderWebApp();
+                const html = this._renderWebApp('home');
                 res.writeHead(200, {
                     'Content-Type': 'text/html; charset=utf-8',
                     'Content-Length': Buffer.byteLength(html)
@@ -767,7 +844,7 @@ class DevServer extends EventEmitter {
                         'Cache-Control': 'no-cache, no-store, must-revalidate',
                         'Pragma': 'no-cache',
                         'Expires': '0',
-                        'Access-Control-Allow-Origin': '*',
+                        'Access-Control-Allow-Origin': CORS_ORIGIN,
                         'Connection': 'keep-alive',
                     });
                     fs.createReadStream(apkInfo.path, { highWaterMark: 4 * 1024 * 1024 }).pipe(res);
@@ -793,7 +870,7 @@ class DevServer extends EventEmitter {
                         'Content-Length': stat.size,
                         'Content-Disposition': 'attachment; filename="danphe_thorvg_screen.cpp"',
                         'Cache-Control': 'no-cache',
-                        'Access-Control-Allow-Origin': '*'
+                        'Access-Control-Allow-Origin': CORS_ORIGIN
                     });
                     fs.createReadStream(cppFile).pipe(res);
                 } else {
@@ -874,8 +951,19 @@ class DevServer extends EventEmitter {
             // 7. Interactive Action Endpoint (POST)
             if (url === '/action' && req.method === 'POST') {
                 let body = '';
-                req.on('data', chunk => { body += chunk.toString(); });
+                let bodyBytes = 0;
+                let tooLarge = false;
+                req.on('data', chunk => {
+                    bodyBytes += chunk.length;
+                    if (bodyBytes > 1024 * 1024) { tooLarge = true; return; }
+                    body += chunk.toString();
+                });
                 req.on('end', () => {
+                    if (tooLarge) {
+                        res.writeHead(413, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE' }));
+                        return;
+                    }
                     try {
                         const payload = JSON.parse(body);
                         const { action, value } = payload;
@@ -883,7 +971,7 @@ class DevServer extends EventEmitter {
                             console.log(`🌐 [Web Action] ${action} (value: ${value})`);
                             this.server.emit('deviceAction', { id: 'web-browser', action, value });
                         }
-                        res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                        res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': CORS_ORIGIN });
                         res.end(JSON.stringify({ success: true, action }));
                     } catch(err) {
                         res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -896,8 +984,20 @@ class DevServer extends EventEmitter {
             // 7B. 💽 TitanDisk Direct File Upload & Write to Disk Engine (POST /upload)
             if ((url === '/upload' || url === '/api/upload') && req.method === 'POST') {
                 const chunks = [];
-                req.on('data', chunk => chunks.push(chunk));
+                let uploadBytes = 0;
+                let uploadTooLarge = false;
+                req.on('data', chunk => {
+                    uploadBytes += chunk.length;
+                    if (uploadBytes > 25 * 1024 * 1024) { uploadTooLarge = true; return; }
+                    chunks.push(chunk);
+                });
                 req.on('end', () => {
+                    if (uploadTooLarge) {
+                        cors(res);
+                        res.writeHead(413, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE' }));
+                        return;
+                    }
                     try {
                         const fileBuffer = Buffer.concat(chunks);
                         const queryParam = req.url.includes('?') ? new URLSearchParams(req.url.split('?')[1]) : null;
@@ -908,6 +1008,13 @@ class DevServer extends EventEmitter {
                         const isVideo = ['.mp4', '.mkv', '.webm', '.avi', '.3gp', '.mov'].includes(fileExt);
                         const isAudio = ['.mp3', '.wav', '.aac', '.m4a', '.flac', '.ogg'].includes(fileExt);
                         const subFolder = isVideo ? 'videos' : (isAudio ? 'audio' : 'images');
+                        const allowedImages = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+                        if (!isVideo && !isAudio && !allowedImages.includes(fileExt)) {
+                            cors(res);
+                            res.writeHead(400, { 'Content-Type': 'application/json' });
+                            res.end(JSON.stringify({ error: 'UNSUPPORTED_FILE_TYPE' }));
+                            return;
+                        }
                         
                         const uploadDir = path.join(this.watchDir, 'assets', subFolder);
                         fs.mkdirSync(uploadDir, { recursive: true });
@@ -949,7 +1056,8 @@ class DevServer extends EventEmitter {
                 path.join(__dirname, '../../../assets', cleanUrl.replace(/^\/(assets|disk)\//, ''))
             ];
 
-            const matchedFile = candidatePaths.find(cp => fs.existsSync(cp) && fs.statSync(cp).isFile());
+            const allowedRoots = [this.watchDir, path.resolve(__dirname, '../../..'), path.resolve(__dirname, '../../../assets')].map(p => path.resolve(p));
+            const matchedFile = candidatePaths.map(cp => path.resolve(cp)).find(cp => allowedRoots.some(r => cp === r || cp.startsWith(r + path.sep)) && fs.existsSync(cp) && fs.statSync(cp).isFile());
             if (matchedFile) {
                 const stat = fs.statSync(matchedFile);
                 const fileSize = stat.size;
@@ -1001,7 +1109,7 @@ class DevServer extends EventEmitter {
                     if (start >= fileSize || end >= fileSize || start > end) {
                         res.writeHead(416, {
                             'Content-Range': `bytes */${fileSize}`,
-                            'Access-Control-Allow-Origin': '*'
+                            'Access-Control-Allow-Origin': CORS_ORIGIN
                         });
                         res.end();
                         return;
@@ -1013,7 +1121,7 @@ class DevServer extends EventEmitter {
                         'Accept-Ranges': 'bytes',
                         'Content-Length': chunksize,
                         'Content-Type': contentType,
-                        'Access-Control-Allow-Origin': '*',
+                        'Access-Control-Allow-Origin': CORS_ORIGIN,
                         'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
                         'Access-Control-Allow-Headers': 'Range, Content-Type, Accept',
                         'Cache-Control': 'no-cache'
@@ -1030,7 +1138,7 @@ class DevServer extends EventEmitter {
                         'Content-Length': fileSize,
                         'Accept-Ranges': 'bytes',
                         'Content-Type': contentType,
-                        'Access-Control-Allow-Origin': '*',
+                        'Access-Control-Allow-Origin': CORS_ORIGIN,
                         'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
                         'Access-Control-Allow-Headers': 'Range, Content-Type, Accept',
                         'Cache-Control': 'no-cache'
@@ -1050,7 +1158,7 @@ class DevServer extends EventEmitter {
             const acceptHeader = req.headers['accept'] || '';
             const isFileReq = path.extname(cleanUrl) !== '' && !cleanUrl.endsWith('.html');
             if (!isFileReq && (acceptHeader.includes('text/html') || cleanUrl.startsWith('/admin') || cleanUrl.startsWith('/room') || cleanUrl.startsWith('/menu') || cleanUrl.startsWith('/guest') || !cleanUrl.includes('.'))) {
-                const html = this._renderWebApp();
+                const html = this._renderWebApp(cleanUrl.split('/').filter(Boolean)[0] || 'home');
                 res.writeHead(200, {
                     'Content-Type': 'text/html; charset=utf-8',
                     'Content-Length': Buffer.byteLength(html)
@@ -1613,8 +1721,16 @@ class DevServer extends EventEmitter {
 </html>`;
     }
 
-    _renderWebApp() {
+    _renderWebApp(routeParam) {
+        const wantedRoute = String(routeParam || 'home').toLowerCase().trim() || 'home';
+        const routeTitle = wantedRoute === 'home' ? 'Danphe Native Live Web' : (wantedRoute.charAt(0).toUpperCase() + wantedRoute.slice(1)) + ' · Danphe Native Live Web';
         const DolphinWebEngine = require('../web/DolphinWebEngine');
+        // Pre-register JSX/.dolphin require extensions (src/index) BEFORE evaluating app code,
+        // so the first render of a fresh process is a real render, not the fallback page.
+        if (!this._jsxPipelineReady) {
+            try { require('../index'); } catch (_) {}
+            this._jsxPipelineReady = true;
+        }
         const candidateAppPaths = [
             path.resolve(this.watchDir, 'app.jsx'),
             path.resolve(this.watchDir, 'app.js'),
@@ -1624,9 +1740,27 @@ class DevServer extends EventEmitter {
             path.resolve(process.cwd(), 'app.js')
         ];
         const appPath = candidateAppPaths.find(p => fs.existsSync(p));
+        let renderError = null;
         if (appPath) {
             try {
                 const rawCode = fs.readFileSync(appPath, 'utf8');
+                let effectiveRoute = wantedRoute;
+                let routeCode = 0;
+                try {
+                    const navOpen = rawCode.indexOf('nav {');
+                    if (navOpen >= 0) {
+                        const navClose = rawCode.indexOf('}', navOpen);
+                        const fields = rawCode.slice(navOpen + 5, navClose).split(',').map(s => s.trim()).filter(Boolean);
+                        const idx = fields.indexOf(wantedRoute);
+                        if (idx >= 0) {
+                            routeCode = idx;
+                        } else {
+                            effectiveRoute = 'home';
+                            const homeIdx = fields.indexOf('home');
+                            routeCode = homeIdx >= 0 ? homeIdx : 0;
+                        }
+                    }
+                } catch (_) {}
                 let TitanJSX = null;
                 let TitanWidgets = null;
                 try {
@@ -1733,13 +1867,22 @@ class DevServer extends EventEmitter {
                         }
                     } catch (e) {}
 
+                    webInitialState['nav'] = effectiveRoute;
+                    webInitialState['nav::current'] = effectiveRoute;
+                    webInitialState['currentScreen'] = effectiveRoute;
+                    webInitialState['activeNav'] = effectiveRoute;
+                    webInitialState['activeTab'] = effectiveRoute;
+                    webInitialState['10'] = routeCode;
+                    webInitialState['bus:10'] = routeCode;
+
                     return DolphinWebEngine.renderToWebHTML(vnode, {
-                        title: 'Danphe Native Live Web',
+                        title: effectiveRoute === 'home' ? 'Danphe Native Live Web' : (effectiveRoute.charAt(0).toUpperCase() + effectiveRoute.slice(1)) + ' · Danphe Native Live Web',
                         description: 'Real-time Web App rendered by Danphe Native'
                     }, webInitialState);
                 }
             } catch (err) {
-                console.warn('⚠️ Could not render live app.jsx to web:', err.message);
+                renderError = err;
+                console.error('❌ SSR render FAILED for live app.jsx (fallback page served):', err && err.stack ? err.stack : err);
             }
         }
 
@@ -1747,12 +1890,13 @@ class DevServer extends EventEmitter {
             tag: 'div',
             props: { className: 'min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 font-sans' },
             children: [
+                ...(renderError ? [{ tag: 'div', props: { className: 'w-full max-w-2xl mb-6 p-4 rounded-xl border border-red-500 bg-red-950 text-red-200 text-sm font-mono' }, children: [`SSR render failed: ${renderError.message} — real app code did NOT render. Check server console.`] }] : []),
                 { tag: 'h1', props: { className: 'text-4xl font-black text-sky-400 mb-2' }, children: ['🦚 Danphe Native Web'] },
                 { tag: 'p', props: { className: 'text-slate-400 mb-6' }, children: ['Live Universal Web App Engine running at 120 FPS'] },
                 { tag: 'a', props: { href: '/dashboard', className: 'px-6 py-3 bg-sky-500 hover:bg-sky-600 text-white font-bold rounded-xl shadow-lg transition' }, children: ['Go to Developer Dashboard & APK Download →'] }
             ]
         };
-        return DolphinWebEngine.renderToWebHTML(fallbackVNode, { title: 'Danphe Native' });
+        return DolphinWebEngine.renderToWebHTML(fallbackVNode, { title: routeTitle });
     }
 }
 

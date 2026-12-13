@@ -69,7 +69,7 @@ danphe dev
 
 ## ५. प्रमाणित फारम र क्यारियर स्लट उदाहरण (Verified Form Submission)
 
-`app.jsx` मा कोड कसरी लेखिन्छ हेर्नुहोस् (यो कोड `tests/test_form_submission_e2e.js` द्वारा १००% प्रमाणित छ):
+`app.jsx` मा कोड कसरी लेखिन्छ हेर्नुहोस् (यो कोड `test/test_form_submission_e2e.js` द्वारा १००% प्रमाणित छ):
 
 ```jsx
 import { h, reg } from 'danphe-web';

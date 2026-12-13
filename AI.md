@@ -129,3 +129,59 @@ Titan RegisterBank ले ० देखि ६५,५३५ सम्मका �
    - R8 / ProGuard मिनिफिकेसन र रिसोर्स श्रिङ्क अनिवार्य छ।
    - अन्तिम उत्पादन साइज: **४.०५ एमबी** भित्र सीमित हुनुपर्छ।
    - आउटपुट स्थान: `dist/DanpheNative-1.0.0.apk`।
+
+---
+
+## ६. Danphe-Web AI Rules (क्षेत्रीय अनुभवबाट प्रमाणित)
+
+यो खण्ड उत्पादन/विकासको क्रममा भेटिएका वास्तविक समस्याहरूबाट बनेको हो।
+कुनै पनि अवस्थामा यहाँका नियम पालना गर्ने; शंका भए नयाँ API अनुमान नगरी
+demo app pattern (app.jsx, pages/, components/, app.logic.js) बाट copy गर्ने।
+
+### १. Routing र SSR
+- app.jsx को nav घोषणा नै route map हो। URL /settings ले SSR बाट त्यही page render गर्छ (register 10 = nav index)।
+- Unknown URL home मा fallback हुन्छ। File-based routing छैन।
+- Page थप्ने तरिका: nav मा slot थप्ने + page={nav.x} div + component। अरू केही चाहिँदैन।
+
+### २. Server logic भनेको bus मात्र हो
+- REST/API route files छैनन्। Client action हरू POST /action {action, value} बाट जान्छन्।
+- app.logic.js handler हरूले ctx {rx, tx, value, data} पाउँछन्।
+- Async काम: पहिले await, त्यसपछि tx(key, val)। tx ले SSE patch broadcast गर्छ, client ले त्यसबाट DOM update गर्छ।
+- Page को state/updateDOM global हुँदैनन् (IIFE-scoped) — test हरू real action/SSE बाटै drive गर्ने, page globals अनुमान नगर्ने।
+
+### ३. Icons (Danphe inbuilt set, framework level)
+- मुख्य तरिका: <icon name="home" size={16} /> — snake_case नाम, ५६०-icon set बाट।
+- Int id पनि चल्छ: <icon name={5} /> र <icon name="5" /> (JSON को id field)।
+- Value bucket: <icon value={5} size={20} /> = battery_critical (name नदिए battery default family)। Battery: 100/75/50/25/critical। Wifi: full/med/low/off।
+- Live swap: <icon name="battery" rx="battery" value={100} size={14} /> — register परिवर्तन हुँदा icon आफैं बदलिन्छ।
+- Unknown int id ले empty span दिन्छ; unknown string name FontAwesome fallback जान्छ।
+- Icon asset framework को runtime/android/danphe_icons.json मा छ — app मा copy नगर्ने, framework asset नहटाउने/नसार्ने।
+
+### ४. Glass design token (unified, fork नगर्ने)
+- Dark glass: rgba(15,23,42,0.45) + white gradient 0.12 देखि 0.04, blur(18px) saturate(160%), border rgba(255,255,255,0.18)।
+- Light glass: white gradient 0.55 देखि 0.28, उही blur/saturate।
+- 0.82 opaque glass फिर्ता नल्याउने। Sticky bar हरू जानाजान opaque छन्।
+
+### ५. Database
+- Default: TitanDB (zero dependency, binary WAL, titan_data.wal)। API: put/get/find/query/update/remove/findRelated/join/executeTarget। ध्यान: get/update/remove का id GLOBAL छन् (collection-scoped होइन)।
+- Third-party: createDatabase({type:'sqlite'|'mongodb'|'postgres'|'mysql'})। SQLite built-in node:sqlite (install चाहिँदैन)। Mongo/PG/MySQL driver हरू lazy छन्: npm install mongodb / pg / mysql2। Driver नभए install hint सहित error आउँछ, framework बिग्रँदैन।
+- Third-party DB server-side मात्र हो। Browser र native .dolp मा external driver चल्दैन।
+
+### ६. Dev loop र verification (अनिवार्य)
+- npm run dev ले HTTP 7080 + TCP 7081 चलाउँछ। HotPatch watcher ले save हुँदा debounce recompile गरेर browser (SSE reload) र device (TCP) दुवैलाई push गर्छ।
+- Port मा पुरानो process हुन सक्छ — blind restart नगर्ने, पहिले PID check गरेर kill गर्ने।
+- HTTP 200 ले सही render प्रमाणित गर्दैन: parser error हुँदा SSR fallback page दिन्छ (200 नै आउँछ), र fresh process को पहिलो render हरू fallback हुन सक्छन्। सधैं content marker (page heading, title, data-icon-family) जाँच्ने।
+- हरेक परिवर्तनपछि: सम्बन्धित JS मा node --check, त्यसपछि tests — npm test, node test/run_all.js, node test/test_devserver_hardening.js, node test/test_icon_value_bucket.js, node test/test_titandb_support.js, node test/test_thirdparty_db.js — अन्त्यमा live curl/browser marker check।
+- PowerShell quoting trap: inline node -e मा double quotes र $ ले script बिग्रन्छ। जटिल smoke हरू test file मा लेख्ने।
+
+### ७. Layout नियमहरू
+- Framework core src/ हो — rename नगर्ने (सयौं require यसमा निर्भर छन्)।
+- Repo root को demo app (app.jsx, pages/, components/, server.js) नै reference pattern हो — त्यहाँबाट copy गर्ने।
+- Tests test/ मा छन् (tests/ होइन)। Screenshots .screenshots/ मा राख्ने।
+- हटाइएका legacy duplicate हरू (root registers/, database/, scripts/) फिर्ता नल्याउने।
+
+### ८. React होइन, Next.js होइन, native-pro का नियम पनि होइनन्
+- State भनेको register tx/rx हो, React hooks होइन। Server API भनेको bus हो, REST route file होइन।
+- npm library हरू server-side (app.logic.js) र browser-side मात्र चल्छन्; .dolp bundle मा जाँदैनन्।
+- danphe-web ले native-pro का zero-JSON/zero-regex नियम पालना गर्दैन — web engine ले JSON state र template parsing वैध रूपमा प्रयोग गर्छ। अर्को repo का निषेधहरू यहाँ blind रूपमा नलगाउने; यो repo कै pattern follow गर्ने।
+- कुनै pattern demo app वा docs/01 देखि 07 मा छैन भने invent नगर्ने — पहिले verify गर्ने।
