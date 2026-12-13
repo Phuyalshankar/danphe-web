@@ -1,4 +1,4 @@
-export default function ModbusSolarCard() {
+export default function TitanSolarCard() {
   return (
     <div className="w-full card glass glow p-5 space-y-4">
       {/* Header */}
@@ -8,14 +8,14 @@ export default function ModbusSolarCard() {
             <icon name="lightning_zap" size={18} />
           </div>
           <div className="flex flex-col">
-            <span className="text-xs font-black uppercase tracking-wider text-white">Modbus Solar (ESP8266)</span>
-            <span className="text-[10px] text-slate-400 font-mono">RTU Slave 1 • USB Serial • Poll 2s</span>
+            <span className="text-xs font-black uppercase tracking-wider text-white">Titan SISO Solar (ESP8266)</span>
+            <span className="text-[10px] text-slate-400 font-mono">WiFi TCP • SISO • Node 300</span>
           </div>
         </div>
         <span className="badge fx-aqua font-mono font-bold">LIVE</span>
       </div>
 
-      {/* Live Modbus registers (Titan regs 50050..50057, pushed by ModbusBridge) */}
+      {/* Live Titan registers (50050..50057, pushed by ESP8266 over WiFi TCP) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="card outlined fx-glass p-3 flex flex-col items-center gap-1">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">PV Voltage</span>
@@ -75,7 +75,7 @@ export default function ModbusSolarCard() {
         </div>
       </div>
 
-      <p className="text-[11px] text-slate-400 font-mono">Live via ModbusBridge RTU poll — values stay 0 until a Modbus config is loaded (DANPHE_MODBUS_CONFIG). Firmware: examples/modbus-esp8266-slave/</p>
+      <p className="text-[11px] text-slate-400 font-mono">Live via Titan SISO over WiFi (TCP 7081) — mock solar data from ESP8266. Firmware: examples/titan-siso-esp8266-solar/</p>
     </div>
   );
 }

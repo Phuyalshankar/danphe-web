@@ -1,7 +1,7 @@
 import CounterCard from '../components/CounterCard';
 import InputCarrierCard from '../components/InputCarrierCard';
 import FlipItemsCard from '../components/FlipItemsCard';
-import ModbusSolarCard from '../components/ModbusSolarCard';
+import TitanSolarCard from '../components/TitanSolarCard';
 
 export default function HomePage() {
   return (
@@ -31,8 +31,8 @@ export default function HomePage() {
       {/* 3. Flip CRUD कार्ड (TitanDB) */}
       <FlipItemsCard />
 
-      {/* 4. Modbus Solar कार्ड (ESP8266 RTU slave) */}
-      <ModbusSolarCard />
+      {/* 4. Titan SISO Solar कार्ड (ESP8266 WiFi node) */}
+      <TitanSolarCard />
     </div>
   );
 }
