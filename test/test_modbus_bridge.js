@@ -23,6 +23,13 @@ const approx = (a, b) => Math.abs(a - b) < 0.001;
   check('float32 encode/decode roundtrip', decodeValue('float32', encodeValue('float32', 230.5)) === 230.5);
   check('int16 encode/decode roundtrip', decodeValue('int16', encodeValue('int16', -100)) === -100);
 
+  // Device-specific config must be supplied by the developer — never hardcoded defaults.
+  const expectThrow = (name, fn, msgPart) => { let threw = false; try { fn(); } catch (e) { threw = String(e.message).includes(msgPart); } check(name, threw); };
+  expectThrow('missing transport config is rejected (no hardcoded endpoint)', () => new ModbusBridge({ slaveId: 1, registers: [] }), 'config.transport');
+  expectThrow('missing slaveId is rejected (no hardcoded unit id)', () => new ModbusBridge({ transport: { type: 'tcp', host: '127.0.0.1', port: 502 }, registers: [] }), 'slaveId');
+  expectThrow('missing registers mapping is rejected', () => new ModbusBridge({ transport: { type: 'tcp', host: '127.0.0.1', port: 502 }, slaveId: 1 }), 'registers[]');
+  expectThrow('RTU portPath without baudRate is rejected (no hardcoded baud)', () => new ModbusBridge({ transport: { type: 'rtu', portPath: 'COMx' }, slaveId: 1, registers: [] }), 'baudRate');
+
   // Fake instrument memory: [0]=2400 (scaled x0.1 -> 240), [1..2]=float32 230.5, [3]=-100 int16
   const mem = new Uint16Array(64);
   mem[0] = 2400;

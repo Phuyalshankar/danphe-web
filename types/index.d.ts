@@ -57,10 +57,15 @@ export interface ModbusRegisterMap {
   name?: string;
 }
 
+export type ModbusTransport =
+  | { type: 'tcp'; host: string; port: number }
+  | { type: 'rtu'; portPath: string; baudRate: number }
+  | { type: 'rtu' | 'serial' | 'stream'; stream?: any; port?: any; portPath?: string; baudRate?: number };
+
 export interface ModbusConfig {
-  transport?: any;
-  slaveId?: number;
-  registers?: ModbusRegisterMap[];
+  transport: ModbusTransport;
+  slaveId: number;
+  registers: ModbusRegisterMap[];
   pollMs?: number;
   timeoutMs?: number;
   onRegister?: (reg: number, val: number, entry: ModbusRegisterMap) => void;
@@ -68,7 +73,7 @@ export interface ModbusConfig {
 }
 
 export declare class ModbusBridge {
-  constructor(config?: ModbusConfig);
+  constructor(config: ModbusConfig);
   connect(): Promise<this>;
   start(): this;
   stop(): void;

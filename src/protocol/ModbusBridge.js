@@ -9,9 +9,11 @@
  *   - RTU:    slave+PDU+CRC16 over any duplex stream (serialport instance,
  *             TCP socket, or in-process PassThrough for tests)
  *
- * Register mapping (one entry per Titan register):
- *   { reg: 50050, fc: 3|4, address: 0, type: 'uint16'|'int16'|'uint32'|'int32'|'float32',
- *     scale: 0.1, offset: 0, name: 'pv.voltage' }
+ * Register mapping is developer/device configuration, never built into
+ * the framework (no hardcoded Titan regs, Modbus addresses, scales or names):
+ *   { reg: <TitanReg>, fc: 3|4, address: <ModbusAddress>,
+ *     type: 'uint16'|'int16'|'uint32'|'int32'|'float32',
+ *     scale: <scale>, offset: <offset>, name: '<semantic.name>' }
  * Polling reads mapped addresses, decodes + scales values, and reports them
  * via onRegister(reg, engineeringValue, entry). writeRegister(reg, value)
  * reverse-maps through the same entry (FC06 single / FC16 multiple).
@@ -71,11 +73,32 @@ function encodeValue(type, value) {
 
 class ModbusBridge {
   constructor(config = {}) {
-    this.transport = config.transport || { type: 'tcp', host: '127.0.0.1', port: 502 };
-    const ttype = String(this.transport.type || 'tcp').toLowerCase();
-    this.isTcp = !(ttype === 'rtu' || ttype === 'serial' || ttype === 'stream');
-    this.slaveId = config.slaveId !== undefined ? config.slaveId : 1;
-    this.registers = Array.isArray(config.registers) ? config.registers : [];
+    // Device-specific values are never hardcoded in the framework:
+    // endpoint/serial settings, slaveId and the register map must come
+    // from the developer/application configuration.
+    if (!config.transport || typeof config.transport !== 'object') {
+      throw new Error('ModbusBridge requires developer-supplied config.transport (TCP: {type:"tcp",host,port}; RTU: {type:"rtu",portPath,baudRate} or a stream)');
+    }
+    this.transport = config.transport;
+    const ttype = String(this.transport.type || '').toLowerCase();
+    if (!['tcp', 'rtu', 'serial', 'stream'].includes(ttype)) {
+      throw new Error(`Unsupported Modbus transport type: ${ttype || '(missing)'}. Use tcp, rtu, serial, or stream`);
+    }
+    this.isTcp = ttype === 'tcp';
+    if (this.isTcp && (!this.transport.host || !this.transport.port)) {
+      throw new Error('Modbus TCP transport requires developer-supplied host and port');
+    }
+    if (!this.isTcp && this.transport.portPath && !this.transport.baudRate) {
+      throw new Error('Modbus RTU portPath transport requires developer-supplied baudRate');
+    }
+    if (config.slaveId === undefined || config.slaveId === null) {
+      throw new Error('ModbusBridge requires developer-supplied slaveId');
+    }
+    this.slaveId = config.slaveId;
+    if (!Array.isArray(config.registers)) {
+      throw new Error('ModbusBridge requires developer-supplied registers[] mapping');
+    }
+    this.registers = config.registers;
     this.pollMs = config.pollMs || 2000;
     this.timeoutMs = config.timeoutMs || 3000;
     this.onRegister = typeof config.onRegister === 'function' ? config.onRegister : () => {};
@@ -94,7 +117,7 @@ class ModbusBridge {
     if (this._stream) return this;
     this._stopped = false;
     if (this.isTcp) {
-      this._socket = net.connect({ host: this.transport.host || '127.0.0.1', port: this.transport.port || 502 });
+      this._socket = net.connect({ host: this.transport.host, port: this.transport.port });
       this._stream = this._socket;
       await new Promise((resolve, reject) => {
         const onErr = (e) => { this._socket.removeListener('connect', onOk); reject(e); };
@@ -108,9 +131,9 @@ class ModbusBridge {
         let SerialPortCtor = null;
         try { SerialPortCtor = require('serialport').SerialPort; }
         catch (_) { throw new Error('Serial driver missing. Install with: npm install serialport'); }
-        this._stream = new SerialPortCtor({ path: this.transport.portPath, baudRate: this.transport.baudRate || 9600, autoOpen: false });
+        this._stream = new SerialPortCtor({ path: this.transport.portPath, baudRate: this.transport.baudRate, autoOpen: false });
       }
-      if (!this._stream) throw new Error('RTU transport requires a stream/port instance or portPath (e.g. {type:"rtu", portPath:"COM4", baudRate:9600})');
+      if (!this._stream) throw new Error('RTU transport requires a developer-supplied stream/port instance or {type:"rtu", portPath:"<serial-path>", baudRate:<baud>} config');
       if (typeof this._stream.open === 'function' && this._stream.isOpen === false) {
         await new Promise((resolve, reject) => this._stream.open((e) => (e ? reject(e) : resolve())));
       }

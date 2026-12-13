@@ -109,6 +109,12 @@ Modbus TCP (MBAP) or RTU-over-stream frames into Titan registers:
 }
 ```
 
+`transport`, `slaveId` and `registers[]` are required developer
+configuration. The framework core intentionally has no device defaults:
+TCP needs an explicit host/port, RTU `portPath` needs an explicit
+`baudRate`, and register addresses/types/scales come from the instrument
+manual via config — never from framework code.
+
 Point `DANPHE_MODBUS_CONFIG` at this file (demo `server.js`) or pass
 `modbus: config` to `new DevServer(...)`. Polled values are broadcast to
 TCP devices (`broadcastRegister`) and web clients (SSE `register` patch,
