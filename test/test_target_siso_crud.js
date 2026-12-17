@@ -11,6 +11,7 @@ const widgetJs = getClientRuntimeScript();
 new Function(widgetJs);
 assert(widgetJs.includes('__danpheSisoEntityMutation') && widgetJs.includes('__danpheLoadSisoTable'), 'Widget runtime exposes SISO target mutator & loader');
 assert(widgetJs.includes('__danpheApiStatus') && widgetJs.includes('danphe-api-bar') && widgetJs.includes('danphe-lotus-wrap') && widgetJs.includes('danphe-api-toast'), 'Widget runtime exposes framework-level API status bar, lotus overlay & toast');
+assert(widgetJs.includes("Route not found (404)") && !widgetJs.includes("'Auth/Wire error '"), 'SISO 404 decoder reports Route not found (404) instead of misleading Auth/Wire error');
 
 // 2. Verify <data-table entity="records" editable /> and <schema-form entity="records" target="add" />
 const tbl = renderPanelTag('data-table', {

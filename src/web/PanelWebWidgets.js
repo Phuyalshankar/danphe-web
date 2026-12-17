@@ -930,7 +930,9 @@ function getClientRuntimeScript() {
         if (methodMatch) {
           var reqBody = siso ? siso.encode(data) : JSON.stringify(data);
           var tkId = (apiUi && !isSilentForm) ? apiUi.begin(true, form) : 0;
-          fetch(methodMatch[2], { method: methodMatch[1].toUpperCase(), headers: headers, body: reqBody })
+          var bp = (typeof location !== 'undefined' && location.pathname.indexOf('/t/') === 0) ? location.pathname.split('/').slice(0, 3).join('/') : '';
+          var tgtUrl = (methodMatch[2].indexOf('/') === 0 && methodMatch[2].indexOf('/t/') !== 0) ? (bp + methodMatch[2]) : methodMatch[2];
+          fetch(tgtUrl, { method: methodMatch[1].toUpperCase(), headers: headers, body: reqBody })
             .then(parseResp)
             .then(function(resData){
               if (tkId && apiUi) apiUi.end(tkId, !resData || resData.ok !== false, (resData && (resData.error || resData.message)) || '', form);
@@ -1023,7 +1025,12 @@ function getClientRuntimeScript() {
           decode: function(txt){
             var p = sParse(txt);
             var out = Object.assign({ ok: p.ok, status: p.status, rows: p.rows }, p.kv);
-            if (!p.ok && !out.error && out.err) out.error = 'Auth/Wire error ' + out.err;
+            if (!p.ok && !out.error && out.err) {
+              var eStr = String(out.err);
+              out.error = (eStr === 'NOT_FOUND' || p.status === 404)
+                ? 'Route not found (404)'
+                : ((p.status === 401 || p.status === 403) ? ('Unauthorized (' + p.status + ')') : ('Wire error ' + eStr));
+            }
             return out;
           }
         };
