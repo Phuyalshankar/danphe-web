@@ -32,6 +32,12 @@ const FAM_MAX_W = 3;
 const FAM_MIN_H = 4;
 const FAM_MAX_H = 5;
 
+const NAMED_WIDTHS = {
+    'none': 0,
+    'xs': 320, 'sm': 384, 'md': 448, 'lg': 512, 'xl': 576,
+    '2xl': 672, '3xl': 768, '4xl': 896, '5xl': 1024, '6xl': 1152, '7xl': 1280
+};
+
 function parseDimension(str) {
     if (!str) return WRAP_CONTENT;
     if (str === 'full') return MATCH_PARENT;
@@ -39,6 +45,7 @@ function parseDimension(str) {
     if (str === 'screen') return SCREEN_SIZE;
 
     if (FRACTION_MAP[str]) return FRACTION_MAP[str];
+    if (NAMED_WIDTHS[str] !== undefined) return NAMED_WIDTHS[str];
 
     if (str.charCodeAt(0) === 91 && str.charCodeAt(str.length - 1) === 93) { // [ ... ]
         const inner = str.substring(1, str.length - 1);
