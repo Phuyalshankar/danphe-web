@@ -16,6 +16,7 @@ const { cmdAndroid } = require('./android');
 const { cmdDoctor }  = require('./doctor');
 const { cmdGenerate } = require('./generate');
 const { cmdThorVG }   = require('./thorvg');
+const { cmdLvgl }     = require('./lvgl');
 const { showHelp }   = require('./help');
 
 module.exports = {
@@ -27,5 +28,6 @@ module.exports = {
     cmdDoctor,
     cmdGenerate,
     cmdThorVG,
+    cmdLvgl,
     showHelp,
 };
