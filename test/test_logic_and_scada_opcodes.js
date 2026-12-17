@@ -2,6 +2,7 @@
 
 const assert = require('node:assert');
 const { TitanLogicCompiler, TitanCompiler, DolphinBinaryProtocol, pipeline } = require('../src/index');
+const DolpReader = require('../src/dolp/core-js/dolp/DolpReader');
 
 console.log('🧪 Testing Phase 1: TitanLogicCompiler (1..29), DrawVM & Generic Opcodes 0x58..0x5E...');
 
@@ -60,7 +61,7 @@ assert.ok(draw.ops.includes(TitanLogicCompiler.DRAW_OP.BIND_REG), 'DRAW_BIND_REG
 assert.ok(draw.ops.includes(TitanLogicCompiler.DRAW_OP.ARC), 'DRAW_ARC emitted');
 assert.ok(draw.spec.startsWith('draw:200x200|'), 'Draw spec header accurate');
 
-// 3. Generic Opcodes 0x58..0x5E binary roundtrip via TitanCompiler + DolphinBinaryProtocol
+// 3. Generic opcodes 0x58..0x5E use the canonical 24-byte DOLP format.
 const vnode = {
     tag: 'vstack',
     props: { gap: 4 },
@@ -76,15 +77,16 @@ const vnode = {
 };
 
 const androidOut = pipeline.toAndroid(vnode, 'PanelTest');
-const proto = new DolphinBinaryProtocol();
-const decoded = proto.deserialize(androidOut.bundleBuffer);
-const opcodes = decoded.components.map((c) => c[1]);
+const decoded = DolpReader.parseDolpFull(androidOut.bundleBuffer);
+const opcodes = decoded.headers.map((c) => c.opcode);
 for (const expected of [0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E]) {
     assert.ok(opcodes.includes(expected), `Missing compiled opcode 0x${expected.toString(16)}`);
 }
 const rawStrings = androidOut.stringPool;
 assert.ok(rawStrings.some((s) => s.includes('v=semi') && s.includes('tgt=85')), 'Gauge meta payload packed');
 assert.ok(rawStrings.some((s) => s.includes('draw:200x120|')), 'DrawVM meta payload packed');
+assert.ok(decoded.meta.some((m) => m.text.includes('v=semi') && m.text.includes('tgt=85')), 'Gauge meta stored in capsule');
+assert.ok(decoded.meta.some((m) => m.text.startsWith('draw:200x120|')), 'DrawVM meta stored in capsule');
 
 // 4. Signed & hardware-locked .dolp trailer verification
 const secret = 'danphe-hmac-test-secret-key';
@@ -104,8 +106,8 @@ tampered[50] ^= 0xFF;
 const badSig = DolphinBinaryProtocol.verifySignedBundle(tampered, secret, { deviceId: 'STEREO-UNIT-991' });
 assert.strictEqual(badSig.valid, false);
 assert.strictEqual(badSig.reason, 'SIGNATURE_INVALID');
-const roundtripSigned = proto.deserialize(signed);
-assert.strictEqual(roundtripSigned.components.length, decoded.components.length, 'Signed bundle deserializes cleanly');
+const roundtripSigned = DolpReader.parseDolpFull(signed);
+assert.strictEqual(roundtripSigned.components.length, decoded.components.length, 'Signed bundle parses cleanly');
 
 // 5. Phase 4 Web SSR Parity for 0x58..0x5E
 const webHtml = pipeline.toWeb(vnode, { title: 'Panel Web Parity' });

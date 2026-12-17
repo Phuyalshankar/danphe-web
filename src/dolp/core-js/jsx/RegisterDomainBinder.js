@@ -1,0 +1,266 @@
+/**
+ * RegisterDomainBinder.js
+ * Danphe-Native Pro
+ *
+ * Maps built-in hardware/driver/OS/custom reg('domain { ... }') declarations
+ * onto canonical 16-bit TitanBus register/slot entries.
+ * Zero JSON, zero regex. Strictly <= 1000 lines (Rule 1).
+ */
+
+'use strict';
+
+function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explicitBase, declaredRegisters, globalSymbolTable, resolveSymbol, compilerClass) {
+    if (lower === 'network' || lower === 'connectivity') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow.includes('wifistate')) sym = { reg: 0x0161, slot: 0 };
+            else if (fLow.includes('wifirssi') || fLow === 'wifi') sym = { reg: 0x0161, slot: 1 };
+            else if (fLow.includes('cellstate')) sym = { reg: 0x0165, slot: 0 };
+            else if (fLow.includes('cellsignal') || fLow === 'cell') sym = { reg: 0x0165, slot: 1 };
+            else if (fLow.includes('btstate') || fLow === 'bluetooth') sym = { reg: 0x0162, slot: 0 };
+            else sym = { reg: 0x0161, slot: 1 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'hardware') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow === 'torch') sym = { reg: 0x0103, slot: 0, val: 1 };
+            else if (fLow === 'volume' || fLow === 'audio') sym = { reg: 0x0102, slot: 1 };
+            else if (fLow === 'haptic') sym = { reg: 0x0104, slot: 0 };
+            else if (fLow === 'brightness' || fLow === 'display') sym = { reg: 0x0105, slot: 0 };
+            else sym = { reg: 0x0104, slot: 0 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'sensors' || lower === 'sensor') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow.includes('accelpower')) sym = { reg: 0x0121, slot: 0 };
+            else if (fLow.includes('accelx')) sym = { reg: 0x0121, slot: 1 };
+            else if (fLow.includes('accely')) sym = { reg: 0x0121, slot: 2 };
+            else if (fLow.includes('accelz')) sym = { reg: 0x0121, slot: 3 };
+            else if (fLow.includes('gyropower')) sym = { reg: 0x0122, slot: 0 };
+            else if (fLow.includes('gyrox')) sym = { reg: 0x0122, slot: 1 };
+            else if (fLow.includes('gyroy')) sym = { reg: 0x0122, slot: 2 };
+            else if (fLow.includes('gyroz')) sym = { reg: 0x0122, slot: 3 };
+            else if (fLow.includes('gravx')) sym = { reg: 0x0123, slot: 1 };
+            else if (fLow.includes('gravy')) sym = { reg: 0x0123, slot: 2 };
+            else if (fLow.includes('gravz')) sym = { reg: 0x0123, slot: 3 };
+            else if (fLow.includes('linx')) sym = { reg: 0x0124, slot: 1 };
+            else if (fLow.includes('liny')) sym = { reg: 0x0124, slot: 2 };
+            else if (fLow.includes('linz')) sym = { reg: 0x0124, slot: 3 };
+            else if (fLow.includes('azimuth')) sym = { reg: 0x0125, slot: 1 };
+            else if (fLow.includes('pitch')) sym = { reg: 0x0125, slot: 2 };
+            else if (fLow.includes('roll')) sym = { reg: 0x0125, slot: 3 };
+            else if (fLow.includes('stepcounter') || fLow === 'steps') sym = { reg: 0x0126, slot: 1 };
+            else if (fLow.includes('stepdetector') || fLow === 'stepevent') sym = { reg: 0x0127, slot: 1 };
+            else if (fLow.includes('heart') || fLow === 'bpm') sym = { reg: 0x012A, slot: 1 };
+            else if (fLow.includes('magx')) sym = { reg: 0x0141, slot: 1 };
+            else if (fLow.includes('magy')) sym = { reg: 0x0141, slot: 2 };
+            else if (fLow.includes('magz')) sym = { reg: 0x0141, slot: 3 };
+            else if (fLow.includes('proxdist')) sym = { reg: 0x0142, slot: 2 };
+            else if (fLow.includes('prox')) sym = { reg: 0x0142, slot: 1 };
+            else if (fLow.includes('light')) sym = { reg: 0x0143, slot: 1 };
+            else if (fLow.includes('press')) sym = { reg: 0x0144, slot: 1 };
+            else if (fLow.includes('temp')) sym = { reg: 0x0145, slot: 1 };
+            else if (fLow.includes('humid')) sym = { reg: 0x0146, slot: 1 };
+            else sym = { reg: 0x0121, slot: 1 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'webview' || lower === 'browser') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow === 'ctrl' || fLow === 'cmd') sym = { reg: 0x0490, slot: 0 };
+            else if (fLow === 'url') sym = { reg: 0x0491, slot: 0 };
+            else if (fLow === 'title') sym = { reg: 0x0491, slot: 1 };
+            else if (fLow === 'state' || fLow === 'status') sym = { reg: 0x0492, slot: 0 };
+            else if (fLow === 'progress') sym = { reg: 0x0492, slot: 1 };
+            else if (fLow === 'callback' || fLow === 'oauth' || fLow === 'payment') sym = { reg: 0x0492, slot: 2 };
+            else sym = { reg: 0x0491, slot: 0 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'camera') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            const sym = (fLow === 'keyframe') ? { reg: 0x0101, slot: 2 } : { reg: 0x0101, slot: 0 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'audio' || lower === 'mic') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow === 'mute') sym = { reg: 0x0102, slot: 0 };
+            else if (fLow === 'volume' || fLow === 'vol') sym = { reg: 0x0102, slot: 1 };
+            else if (fLow === 'speaker' || fLow === 'speakerphone') sym = { reg: 0x0102, slot: 2 };
+            else if (fLow === 'capture' || fLow === 'record') sym = { reg: 0x0102, slot: 3 };
+            else if (fLow === 'rms') sym = { reg: 0x0102, slot: 4 };
+            else if (fLow === 'vad') sym = { reg: 0x0102, slot: 5 };
+            else sym = { reg: 0x0102, slot: 1 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'notification' || lower === 'notify') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow === 'channel') sym = { reg: 0x0600, slot: 1 };
+            else if (fLow === 'post' || fLow === 'send') sym = { reg: 0x0620, slot: 0 };
+            else if (fLow === 'title') sym = { reg: 0x0621, slot: 0 };
+            else if (fLow === 'body' || fLow === 'message') sym = { reg: 0x0621, slot: 1 };
+            else if (fLow === 'category') sym = { reg: 0x0621, slot: 2 };
+            else sym = { reg: 0x0620, slot: 0 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'wake') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow === 'status') sym = { reg: 0x0642, slot: 0 };
+            else if (fLow === 'sms') sym = { reg: 0x0643, slot: 0 };
+            else if (fLow === 'call') sym = { reg: 0x0644, slot: 0 };
+            else if (fLow === 'notif') sym = { reg: 0x0645, slot: 0 };
+            else sym = { reg: 0x0641, slot: 0 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'error' || lower === 'diagnostics') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow === 'code') sym = { reg: 0x00F0, slot: 0 };
+            else if (fLow === 'line') sym = { reg: 0x00F0, slot: 1 };
+            else if (fLow === 'col' || fLow === 'faultreg') sym = { reg: 0x00F0, slot: 2 };
+            else if (fLow === 'count') sym = { reg: 0x00F0, slot: 3 };
+            else if (fLow === 'source' || fLow === 'file') sym = { reg: 0x00F1, slot: 0 };
+            else if (fLow === 'message' || fLow === 'msg') sym = { reg: 0x00F2, slot: 0 };
+            else if (fLow === 'context' || fLow === 'snippet') sym = { reg: 0x00F2, slot: 1 };
+            else if (fLow === 'ctrl' || fLow === 'clear') sym = { reg: 0x00F3, slot: 0 };
+            else sym = { reg: 0x00F2, slot: 0 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'gl' || lower === 'lidar' || lower === 'radar3d' || lower === 'gpu') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow === 'points' || fLow === 'vertices') sym = { reg: 0x0760, slot: 0 };
+            else if (fLow === 'mode') sym = { reg: 0x0761, slot: 0 };
+            else if (fLow === 'pitch') sym = { reg: 0x0761, slot: 1 };
+            else if (fLow === 'yaw') sym = { reg: 0x0761, slot: 2 };
+            else if (fLow === 'zoom') sym = { reg: 0x0761, slot: 3 };
+            else if (fLow === 'count') sym = { reg: 0x0762, slot: 0 };
+            else if (fLow === 'fps') sym = { reg: 0x0762, slot: 1 };
+            else if (fLow === 'ready') sym = { reg: 0x0762, slot: 2 };
+            else if (fLow === 'bg' || fLow === 'clearcolor') sym = { reg: 0x0763, slot: 0 };
+            else if (fLow === 'ctrl' || fLow === 'cmd') sym = { reg: 0x0764, slot: 0 };
+            else if (fLow === 'sprites' || fLow === 'quads') sym = { reg: 0x0766, slot: 0 };
+            else if (fLow === 'collisiona') sym = { reg: 0x0767, slot: 0 };
+            else if (fLow === 'collisionb') sym = { reg: 0x0767, slot: 1 };
+            else if (fLow.length === 2 && fLow[0] === 'u' && fLow[1] >= '0' && fLow[1] <= '7') {
+                sym = { reg: 0x0765, slot: fLow.charCodeAt(1) - 48 };
+            } else sym = { reg: 0x0760, slot: 0 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'sfx' || lower === 'soundfx') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow === 'volume' || fLow === 'vol') sym = { reg: 0x0109, slot: 1 };
+            else if (fLow === 'mute') sym = { reg: 0x0109, slot: 2 };
+            else if (fLow === 'load') sym = { reg: 0x0109, slot: 3 };
+            else sym = { reg: 0x0109, slot: 0 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'storage' || lower === 'kv' || lower === 'db') {
+        const canonical = {
+            op: 'Storage.KV_Ctrl.opCode', opcode: 'Storage.KV_Ctrl.opCode',
+            status: 'Storage.KV_Ctrl.status', error: 'Storage.KV_Ctrl.error',
+            targetbank: 'Storage.KV_Ctrl.targetBank', key: 'Storage.KV_Key.strPtr',
+            strptr: 'Storage.KV_Key.strPtr', hash: 'Storage.KV_Key.hash',
+            keylen: 'Storage.KV_Key.len', val: 'Storage.KV_Val.dataPtr',
+            value: 'Storage.KV_Val.dataPtr', dataptr: 'Storage.KV_Val.dataPtr',
+            intval: 'Storage.KV_Val.intVal', vallen: 'Storage.KV_Val.len', type: 'Storage.KV_Val.type'
+        };
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym = null;
+            const explicitTarget = fieldBindings[f];
+            if (explicitTarget) sym = resolveSymbol(explicitTarget);
+            else if (canonical[fLow]) sym = resolveSymbol(canonical[fLow]);
+            if (!sym) sym = resolveSymbol('Storage.KV_Ctrl.opCode');
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'modal' || lower === 'message') {
+        const canonical = {
+            state: 'Modal.ctrl.state', presentation: 'Modal.ctrl.presentation',
+            dismiss: 'Modal.ctrl.dismissOnTouch', dismissontouch: 'Modal.ctrl.dismissOnTouch',
+            component: 'Modal.ctrl.componentReg', componentreg: 'Modal.ctrl.componentReg',
+            kind: 'Modal.ctrl.kind', autoclose: 'Modal.ctrl.autoCloseMs', autoclosems: 'Modal.ctrl.autoCloseMs',
+            title: 'Modal.text.title', message: 'Modal.text.message', body: 'Modal.text.message',
+            text: 'Modal.text.message', detail: 'Modal.text.detail',
+            primary: 'Modal.text.primaryLabel', primarylabel: 'Modal.text.primaryLabel',
+            ok: 'Modal.text.primaryLabel', secondary: 'Modal.text.secondaryLabel',
+            secondarylabel: 'Modal.text.secondaryLabel'
+        };
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym = null;
+            const explicitTarget = fieldBindings[f];
+            if (explicitTarget) sym = resolveSymbol(explicitTarget);
+            else if (canonical[fLow]) sym = resolveSymbol(canonical[fLow]);
+            if (!sym) sym = resolveSymbol('Modal.ctrl.state');
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else {
+        const semanticBases = {
+            userprofile: 0x8100, survey: 0x0168, locationsurvey: 0x0168,
+            audionote: 0x0747, audiouri: 0x0748, serial: 0x017B, drawer: 0x0560
+        };
+        const provider = compilerClass._currentProvider;
+        if (provider && provider.semanticBases) {
+            for (const domain in provider.semanticBases) {
+                semanticBases[domain] = provider.semanticBases[domain];
+            }
+        }
+        const domainFieldMaps = (provider && provider.domainFieldMaps) || {};
+        if (!compilerClass._userRegMap) compilerClass._userRegMap = {};
+        if (!compilerClass._userRegNext) compilerClass._userRegNext = 0x8000;
+        let autoBase = semanticBases[lower] || compilerClass._userRegMap[lower];
+        if (!autoBase && !explicitBase) {
+            autoBase = compilerClass._userRegNext++;
+            compilerClass._userRegMap[lower] = autoBase;
+        }
+        const base = explicitBase || autoBase || 0x8000;
+        declaredRegisters[varName].reg = base;
+        declaredRegisters[varName].slot = 0;
+        globalSymbolTable.register(varName, base, 0);
+        const domainMap = domainFieldMaps[lower];
+        fields.forEach((f, idx) => {
+            let sym = null;
+            const explicitTarget = fieldBindings[f];
+            if (explicitTarget) {
+                sym = resolveSymbol(explicitTarget);
+            } else if (domainMap && domainMap[f.toLowerCase()] !== undefined) {
+                sym = { reg: domainMap[f.toLowerCase()], slot: 0 };
+            }
+            if (!sym) sym = { reg: base, slot: idx + 1 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    }
+}
+
+module.exports = { bindDeclaredDomainFields };

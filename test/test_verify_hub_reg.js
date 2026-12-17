@@ -1,4 +1,4 @@
-const { pipeline } = require('D:/danphe-native/src/index');
+const { pipeline } = require('danphe-native/src/index');
 
 const jsx = `
 reg hub:: status, stream, share, gallery, flip, torch;

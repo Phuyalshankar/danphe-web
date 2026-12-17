@@ -13,9 +13,8 @@
 
 const DolphinWebEngine = require('./web/DolphinWebEngine');
 const SharedJsxCompiler = require('./web/SharedJsxCompiler');
-const TitanCompiler = require('./compiler/TitanCompiler');
 const TitanLvglCompiler = require('./compiler/TitanLvglCompiler');
-const { DolphinBinaryProtocol } = require('./protocol/DolphinBinaryProtocol');
+const TitanBundler = require('./dolp/bundle/TitanBundler');
 
 // Load Titan-Bus-Client Core (Standalone Internal first, Fallback to external)
 let titanBusClient = null;
@@ -31,9 +30,7 @@ class DanpheNativePipeline {
   constructor() {
     this.webEngine = new DolphinWebEngine();
     this.sharedJsxCompiler = new SharedJsxCompiler({ webEngine: this.webEngine });
-    this.titanCompiler = new TitanCompiler();
     this.lvglCompiler = new TitanLvglCompiler();
-    this.binaryProtocol = new DolphinBinaryProtocol();
   }
 
   /**
@@ -56,6 +53,7 @@ class DanpheNativePipeline {
   toAndroid(vnode, screenName = 'App') {
     function expandVNode(node) {
       if (!node) return node;
+      if (Array.isArray(node)) return node.map(expandVNode).filter(Boolean);
       if (node.props) {
         const target = String(node.props.target || node.props.platform || '').toLowerCase().trim();
         if (target === 'web' || target === 'browser' || node.tag === 'webonly') return null;
@@ -91,56 +89,20 @@ class DanpheNativePipeline {
       }
     }
 
-    const allComponents = [];
-    const screens = [];
-
-    // 1. Compile Master Unified App Screen
-    const appCompiled = this.titanCompiler.compile(mainAppNode);
-    const appStringPoolBuffers = appCompiled.stringPool.map(str =>
-      Buffer.concat([Buffer.from(String(str || ''), 'utf8'), Buffer.from([0])])
-    );
-    const appDataBuffer = Buffer.concat(appStringPoolBuffers);
-    allComponents.push(...appCompiled.binaries);
-
-    screens.push({
-      name: 'App',
-      componentOffset: 0,
-      components: appCompiled.binaries,
-      data: appDataBuffer
-    });
-
-    // 2. Compile MainDrawer Screen if present
+    const screens = [{
+      name: screenName || 'App',
+      node: mainAppNode,
+      pageNum: 0
+    }];
     if (drawerNode) {
-      const drawerCompiled = this.titanCompiler.compile(drawerNode);
-      const drawerStringPoolBuffers = drawerCompiled.stringPool.map(str =>
-        Buffer.concat([Buffer.from(String(str || ''), 'utf8'), Buffer.from([0])])
-      );
-      const drawerDataBuffer = Buffer.concat(drawerStringPoolBuffers);
-      const drawerCompOff = allComponents.length;
-      allComponents.push(...drawerCompiled.binaries);
-
       screens.push({
         name: 'MainDrawer',
-        componentOffset: drawerCompOff,
-        components: drawerCompiled.binaries,
-        data: drawerDataBuffer
+        node: drawerNode,
+        pageNum: 1
       });
     }
 
-    const bundleBuffer = this.binaryProtocol.serialize({
-      screens,
-      components: allComponents,
-      entry: 'App'
-    });
-
-    return {
-      bundleBuffer,
-      screens,
-      componentsCount: allComponents.length,
-      binaryLength: allComponents.length * 24,
-      stringPool: appCompiled.stringPool,
-      nodes: appCompiled.nodes
-    };
+    return TitanBundler.bundleVNodes(screens, { baseRegister: 0x9000 });
   }
 
   /**

@@ -1,8 +1,8 @@
 const fs = require('fs');
 const path = require('path');
-const TitanJSX = require('D:/titan-bus-client/src/TitanJSX');
-const TitanWidgets = require('D:/titan-bus-client/src/TitanWidgets');
-const { pipeline } = require('D:/danphe-native/src/index.js');
+const TitanJSX = require('titan-bus-client/jsx');
+const TitanWidgets = require('titan-bus-client/widgets');
+const { pipeline } = require('danphe-native/src/index.js');
 
 const rawCode = fs.readFileSync('D:/titan-real-test/my-real-app/app.jsx', 'utf8');
 const transpiled = TitanJSX.transpileJSX(rawCode);

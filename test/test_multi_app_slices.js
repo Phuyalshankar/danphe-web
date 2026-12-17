@@ -17,7 +17,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const { pipeline } = require('../src/index');
-const TitanBundler = require('D:/danphe-native-pro/bundle/TitanBundler');
+const TitanBundler = require('../src/dolp/bundle/TitanBundler');
 
 const V2_EXE = 'D:/dolphin-server-v2/build/dolphin_server_v2.exe';
 

@@ -17,7 +17,7 @@
   },
   "homepage": "https://github.com/Phuyalshankar/danphe-web#readme",
   "scripts": {
-    "test": "node test/test_danphe_native_pipeline.js",
+    "test": "node test/test_danphe_native_pipeline.js && node --test test/test_dolp_inspect.js",
     "typecheck": "tsc -p types/tsconfig.test.json",
     "dev": "node server.js 7080 7081",
     "start": "node server.js 7080 7081"

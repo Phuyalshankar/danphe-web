@@ -16,7 +16,7 @@
  */
 
 const net  = require('net');
-const TitanTcpRelay = require('D:/danphe-native/src/runtime/TitanTcpRelay.js');
+const TitanTcpRelay = require('danphe-native/src/runtime/TitanTcpRelay.js');
 
 let passed = 0;
 let failed = 0;
