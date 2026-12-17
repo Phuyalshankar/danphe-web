@@ -1,0 +1,6 @@
+# Danphe EV Instrument Cluster Vertical Slice — 3-Tier Register Manifest (busId=1)
+rolecap|driver|telemetry:read,trip:read
+rolecap|engineer|telemetry:read,trip:read,diag:read,diag:write
+priv|diag_codes
+slot|1|0x2101|0x01|0x01|ev_telemetry|all|staff
+slot|1|0x2101|0x01|0x02|diag_codes|all|staff

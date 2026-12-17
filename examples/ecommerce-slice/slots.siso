@@ -1,0 +1,7 @@
+# Danphe E-Commerce Vertical Slice — 3-Tier Register Manifest (हजुरबा -> छोरा -> नाति)
+rolecap|merchant|dashboard,catalog:read,catalog:write,orders:read,orders:write
+rolecap|buyer|dashboard,catalog:read,orders:self
+priv|orders
+slot|0|0x2001|0x01|0x01|products|all|staff
+slot|0|0x2001|0x01|0x02|orders|all|staff
+slot|0|0x2002|0x01|0x01|cart_events|all|all
