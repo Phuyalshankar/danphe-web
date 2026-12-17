@@ -1,0 +1,23 @@
+# Danphe-Web: Ironclad Framework Rules (Pure-SISO · Zero-Hardcode · 3-Tier Bus)
+# Strictly obey AI.md, D:\danphe-native-pro\register-plan\00_MASTER_REGISTER_MAP.md, and zero-hardcode CI.
+
+1. ZERO PRODUCT HARDCODING (STRICT PRODUCT-AGNOSTIC FRAMEWORK):
+   - NEVER mention product nouns (`school`, `student`, `fee`, `sch001`, `solar`, `hospital`, etc.) or route paths inside `src/` or `core/`.
+   - `node test\audit_zero_hardcode.js` MUST pass with `0` violations on every change.
+
+2. STRICT ZERO REGEX & ZERO JSON IN SISO WIRE CORE:
+   - Protocol codecs (`__danpheSiso`), compilers, and hot-path slot dispatchers MUST NOT use `RegExp` or `JSON.stringify`/`JSON.parse`.
+
+3. 3-TIER HIERARCHY (`HAJURBA -> CHHORA -> NATI`) & NO WEB EVENT HANDLERS:
+   - Support declarative `reg('domain { slot }')`, `rx`, `tx`, `action`, `target="add|save|update|delete|print|ack|batch"`, `data-tx-meta`, `notPage`, and `can`/`roles` at framework level.
+   - NEVER require user apps to write `onClick`/`onChange`/`onSubmit` or manual `fetch()` CRUD tables.
+
+4. FIXED REGISTER DISCIPLINE & BOUNDED RUNTIME:
+   - Obey Fixed System Registers (`0x0000–0x7FFF`, including `0x0402` Gateway Status) and allocate dynamic user DSL only in `0x8000+`.
+   - Maintain per-slot error isolation, bounded caches (LRU/eviction), offline retry safety, and deterministic DOM updates without full-page flicker.
+
+5. MODULARITY & <= 1000 LINES RULE:
+   - New modules MUST stay cleanly factored (target <= 350 lines; never bloat files past safe bounds). Keep zero-duplication helpers.
+
+6. MANDATORY VERIFICATION GATE & EVIDENCE ONLY:
+   - After EVERY edit, run `npm test`, `node test\test_target_siso_crud.js`, and `node test\audit_zero_hardcode.js`. Report only directly observed results.
