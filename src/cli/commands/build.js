@@ -147,6 +147,17 @@ async function cmdBuild(args) {
 
     // ── Optional: Android APK build ─────────────────────────────
     if (args.includes('--android')) {
+        // Universal path: delegate to the full native runtime copy
+        // (runtime/native-pro) when present — output at par with
+        // danphe-native-pro. Falls back to the legacy template below.
+        const { tryNativeProApk } = require('../../android/NativeProApkRunner');
+        if (tryNativeProApk({
+            cwd: projectRoot,
+            entryFile: appPath,
+            release: args.includes('--release'),
+        })) {
+            return { outFile, bundle };
+        }
         const { AndroidBuilder } = require('../../android/AndroidBuilder');
         const builder = new AndroidBuilder({
             appName:    config.app     || 'DolphinApp',

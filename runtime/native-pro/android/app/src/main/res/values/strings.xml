@@ -1,0 +1,3 @@
+<resources>
+    <!-- app_name अब -PdanpheAppName बाट resValue द्वारा गतिशील रूपमा बनिन्छ (app/build.gradle हेर्नुहोस्)। -->
+</resources>

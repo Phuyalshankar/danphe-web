@@ -29,6 +29,45 @@ async function cmdAndroid(subCmd, args) {
 
     // ── android build (default) ─────────────────────────────────
     const cwd        = process.cwd();
+
+    // Universal path: full native runtime copy (runtime/native-pro) builds
+    // the APK at par with danphe-native-pro (panels/drivers/v2 client).
+    // Entry comes from an explicit file arg, danphe.config.js, or
+    // dolphin.config.js — whichever resolves to an existing JSX file.
+    const { tryNativeProApk } = require('../../android/NativeProApkRunner');
+    const fileArg = (args || []).find(a => a && !a.startsWith('--') && a !== 'build' && a !== 'setup');
+    const resolveEntry = () => {
+        if (fileArg) {
+            const p = path.resolve(cwd, fileArg);
+            if (fs.existsSync(p)) return p;
+        }
+        for (const cfgName of ['danphe.config.js', 'dolphin.config.js']) {
+            const cfgPath = path.resolve(cwd, cfgName);
+            if (fs.existsSync(cfgPath)) {
+                try {
+                    const cfg = require(cfgPath);
+                    if (cfg && cfg.entry) {
+                        const p = path.resolve(cwd, cfg.entry);
+                        if (fs.existsSync(p)) return p;
+                    }
+                } catch (_) {}
+            }
+        }
+        for (const cand of ['app.jsx', 'ui/app.jsx', 'frontend/app.jsx']) {
+            const p = path.resolve(cwd, cand);
+            if (fs.existsSync(p)) return p;
+        }
+        return null;
+    };
+    const nativeEntry = resolveEntry();
+    if (nativeEntry && tryNativeProApk({
+        cwd,
+        entryFile: nativeEntry,
+        release: (args || []).includes('--release'),
+    })) {
+        return;
+    }
+
     const configPath = path.resolve(cwd, 'dolphin.config.js');
     if (!fs.existsSync(configPath)) {
         console.error('❌  dolphin.config.js not found. Run: dolphin init <AppName>');

@@ -14,6 +14,9 @@ cloudflared.exe
 
 # Build / scratch
 test/.parity_out/
+runtime/native-pro/android/local.properties
+runtime/native-pro/android/app/build/
+runtime/native-pro/android/app/.cxx/
 .danphe-android/
 scratch/
 build/

@@ -1,0 +1,73 @@
+=== DANPHE-NATIVE PRO WIRE SYMBOL MAP (ZERO JSON) ===
+Total Components: 65
+Layout Payload: 1560 Bytes
+String Pool Entries: 109 (196 Bytes)
+--------------------------------------------------------------------------------
+| Index | Reg     | Tag        | Opcode | Target Wire Binding      | Wire Slot |
+--------------------------------------------------------------------------------
+|     0 | 0x9000  | <div>      | 0x10   | -                        | -         |
+|     1 | 0x9001  | <div>      | 0x10   | -                        | -         |
+|     2 | 0x9002  | <div>      | 0x10   | -                        | -         |
+|     3 | 0x9003  | <h1>       | 0x13   | -                        | -         |
+|     4 | 0x9004  | <p>        | 0x12   | -                        | -         |
+|     5 | 0x9005  | <span>     | 0x11   | -                        | -         |
+|     6 | 0x9006  | <div>      | 0x10   | RX: route                | 0         |
+|     7 | 0x9007  | <div>      | 0x10   | -                        | -         |
+|     8 | 0x9008  | <div>      | 0x10   | -                        | -         |
+|     9 | 0x9009  | <span>     | 0x11   | RX: survey.status        | 5         |
+|    10 | 0x900A  | <span>     | 0x11   | RX: location.accuracy    | 5         |
+|    11 | 0x900B  | <svg>      | 0x34   | RX: survey.svg           | 4         |
+|    12 | 0x900C  | <span>     | 0x11   | RX: survey.ropani        | 6         |
+|    13 | 0x900D  | <span>     | 0x11   | RX: survey.kattha        | 7         |
+|    14 | 0x900E  | <div>      | 0x10   | -                        | -         |
+|    15 | 0x900F  | <div>      | 0x10   | -                        | -         |
+|    16 | 0x9010  | <span>     | 0x11   | -                        | -         |
+|    17 | 0x9011  | <span>     | 0x11   | RX: survey.area          | 2         |
+|    18 | 0x9012  | <div>      | 0x10   | -                        | -         |
+|    19 | 0x9013  | <span>     | 0x11   | -                        | -         |
+|    20 | 0x9014  | <span>     | 0x11   | RX: survey.perimeter     | 3         |
+|    21 | 0x9015  | <div>      | 0x10   | -                        | -         |
+|    22 | 0x9016  | <span>     | 0x11   | -                        | -         |
+|    23 | 0x9017  | <span>     | 0x11   | RX: survey.points        | 1         |
+|    24 | 0x9018  | <div>      | 0x10   | -                        | -         |
+|    25 | 0x9019  | <button>   | 0x20   | TX: survey.cmd           | 8         |
+|    26 | 0x901A  | <span>     | 0x11   | -                        | -         |
+|    27 | 0x901B  | <button>   | 0x20   | TX: survey.cmd           | 8         |
+|    28 | 0x901C  | <span>     | 0x11   | -                        | -         |
+|    29 | 0x901D  | <div>      | 0x10   | -                        | -         |
+|    30 | 0x901E  | <button>   | 0x20   | TX: survey.cmd           | 8         |
+|    31 | 0x901F  | <span>     | 0x11   | -                        | -         |
+|    32 | 0x9020  | <button>   | 0x20   | TX: survey.cmd           | 8         |
+|    33 | 0x9021  | <span>     | 0x11   | -                        | -         |
+|    34 | 0x9022  | <div>      | 0x10   | RX: route                | 0         |
+|    35 | 0x9023  | <div>      | 0x10   | -                        | -         |
+|    36 | 0x9024  | <h2>       | 0x14   | -                        | -         |
+|    37 | 0x9025  | <svg>      | 0x34   | RX: sensors.rotPitch     | 2         |
+|    38 | 0x9026  | <div>      | 0x10   | -                        | -         |
+|    39 | 0x9027  | <div>      | 0x10   | -                        | -         |
+|    40 | 0x9028  | <span>     | 0x11   | -                        | -         |
+|    41 | 0x9029  | <span>     | 0x11   | RX: sensors.rotPitch     | 2         |
+|    42 | 0x902A  | <div>      | 0x10   | -                        | -         |
+|    43 | 0x902B  | <span>     | 0x11   | -                        | -         |
+|    44 | 0x902C  | <span>     | 0x11   | RX: sensors.rotRoll      | 3         |
+|    45 | 0x902D  | <p>        | 0x12   | -                        | -         |
+|    46 | 0x902E  | <div>      | 0x10   | RX: route                | 0         |
+|    47 | 0x902F  | <div>      | 0x10   | -                        | -         |
+|    48 | 0x9030  | <h2>       | 0x14   | -                        | -         |
+|    49 | 0x9031  | <div>      | 0x10   | -                        | -         |
+|    50 | 0x9032  | <span>     | 0x11   | -                        | -         |
+|    51 | 0x9033  | <span>     | 0x11   | -                        | -         |
+|    52 | 0x9034  | <div>      | 0x10   | -                        | -         |
+|    53 | 0x9035  | <span>     | 0x11   | -                        | -         |
+|    54 | 0x9036  | <span>     | 0x11   | -                        | -         |
+|    55 | 0x9037  | <div>      | 0x10   | -                        | -         |
+|    56 | 0x9038  | <span>     | 0x11   | -                        | -         |
+|    57 | 0x9039  | <span>     | 0x11   | -                        | -         |
+|    58 | 0x903A  | <div>      | 0x10   | -                        | -         |
+|    59 | 0x903B  | <button>   | 0x20   | TX: route                | 0         |
+|    60 | 0x903C  | <span>     | 0x11   | -                        | -         |
+|    61 | 0x903D  | <button>   | 0x20   | TX: route                | 0         |
+|    62 | 0x903E  | <span>     | 0x11   | -                        | -         |
+|    63 | 0x903F  | <button>   | 0x20   | TX: route                | 0         |
+|    64 | 0x9040  | <span>     | 0x11   | -                        | -         |
+--------------------------------------------------------------------------------

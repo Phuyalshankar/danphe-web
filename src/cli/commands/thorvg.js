@@ -1,17 +1,78 @@
 'use strict';
 
 /**
- * 🦚 Danphe CLI — `thorvg` command
- * Transpiles JSX/HTML pages to Native Samsung ThorVG / LVGL C++ code.
+ * 🌊 Dolphin CLI — `thorvg` command
+ * Transpiles the app entry JSX to Native Samsung ThorVG / LVGL C++ code
+ * via the universal pipeline (pipeline.toLvgl), so LVGL output comes from
+ * the same single danphe-web entry as web + native .dolp.
  *
  * Usage:
- *   danphe thorvg
- *   danphe thorvg build
+ *   danphe thorvg                  (auto-detect app.jsx / ui/app.jsx, else demo)
+ *   danphe thorvg <entry.jsx>      (explicit entry, e.g. danphe thorvg app.jsx)
+ *   danphe thorvg build            (same as above)
  */
 
 const path = require('path');
 const fs = require('fs');
-const { DanpheThorVGTranspiler } = require('../../thorvg/DanpheThorVGTranspiler');
+
+function registerJsxExtension(nativeExports) {
+    require.extensions['.jsx'] = function (module, filename) {
+        let content = fs.readFileSync(filename, 'utf8');
+        const transpiled = nativeExports.TitanJSX.transpileJSX(content);
+        const clean = transpiled
+            .replace(/import\s+([A-Za-z0-9_]+)\s+from\s+['"]([^'"]+)['"];?/g, (m, name, p) =>
+                p.endsWith('.dolphin') ? '' : `const ${name} = require('${p}');`)
+            .replace(/import\s*\{([^}]+)\}\s*from\s+['"]([^'"]+)['"];?/g, (m, names, p) =>
+                p.endsWith('.dolphin') ? '' : `const { ${names} } = require('${p}');`)
+            .replace(/export\s+default\s+function\s+([A-Za-z0-9_]+)/, 'function $1')
+            .replace(/export\s+default\s+([A-Za-z0-9_]+);?/, 'module.exports = $1;');
+        const fnMatch = clean.match(/function\s+([A-Za-z0-9_]+)/);
+        const exportName = fnMatch ? fnMatch[1] : null;
+        const wrapCode = `(function(require, module, exports, TitanJSX, TitanWidgets) {\n${clean}\nif (typeof ${exportName} !== 'undefined') { module.exports = ${exportName}; module.exports.default = ${exportName}; }\n})`;
+        const fn = require('vm').runInThisContext(wrapCode, { filename });
+        fn(module.require.bind(module), module, module.exports, nativeExports.TitanJSX, nativeExports.TitanWidgets);
+    };
+}
+
+function compileEntryToLvgl(entry) {
+    const nativeExports = require('../../index.js');
+    registerJsxExtension(nativeExports);
+    const { pipeline, TitanJSX, TitanWidgets, REGISTERS } = nativeExports;
+    const rawCode = fs.readFileSync(entry, 'utf8');
+    const transpiled = TitanJSX.transpileJSX(rawCode);
+    const cleanCode = transpiled
+        .replace(/import\s+([A-Za-z0-9_]+)\s+from\s+['"]([^'"]+)['"];?/g, (m, name, p) =>
+            p.endsWith('.dolphin') ? '' : `const ${name} = require('${p}');`)
+        .replace(/import\s*\{([^}]+)\}\s*from\s+['"]([^'"]+)['"];?/g, (m, names, p) =>
+            p.endsWith('.dolphin') ? '' : `const { ${names} } = require('${p}');`)
+        .replace(/import\s+[\s\S]*?from\s+['"].*?['"];?/g, '')
+        .replace(/export\s+const\s+/g, 'const ')
+        .replace(/export\s+let\s+/g, 'let ')
+        .replace(/export\s+var\s+/g, 'var ')
+        .replace(/export\s+default\s+function\s+App\s*\(\)\s*\{/, 'function App() {');
+
+    const TitanRegisters = require('../../registers/TitanRegisters');
+    const ctx = {
+        ...TitanJSX,
+        ...TitanWidgets,
+        ...REGISTERS,
+        TitanRegisters,
+        reg: TitanRegisters.reg,
+        defineRegisters: TitanRegisters.defineRegisters,
+        require: (mod) => {
+            if (mod.includes('TitanWidgets')) return TitanWidgets;
+            if (mod.includes('TitanJSX')) return TitanJSX;
+            if (mod.includes('TitanRegisters')) return TitanRegisters;
+            if (mod.startsWith('./') || mod.startsWith('../')) {
+                return require(path.resolve(path.dirname(entry), mod));
+            }
+            return require(mod);
+        },
+    };
+    const fn = new Function(...Object.keys(ctx), cleanCode + '\nreturn App();');
+    const vnode = fn(...Object.values(ctx));
+    return pipeline.toLvgl(vnode, 'MainScreen');
+}
 
 async function cmdThorVG(args) {
     const cwd = process.cwd();
@@ -19,24 +80,36 @@ async function cmdThorVG(args) {
     console.log('🦚  DANPHE 2: SAMSUNG THORVG & LVGL NATIVE C++ GENERATOR');
     console.log('🦚 =================================================================\n');
 
-    const transpiler = new DanpheThorVGTranspiler();
-    const pagesDir = path.resolve(cwd, 'pages');
-    const outDir = path.resolve(cwd, 'src', 'embedded');
+    const entryArg = (args || []).find(a => a && !a.startsWith('--') && a !== 'build');
+    const candidates = [
+        entryArg ? path.resolve(cwd, entryArg) : null,
+        path.resolve(cwd, 'app.jsx'),
+        path.resolve(cwd, 'ui/app.jsx'),
+        path.resolve(cwd, 'frontend/app.jsx'),
+    ].filter(Boolean);
+    const entry = candidates.find(p => fs.existsSync(p));
 
-    if (!fs.existsSync(outDir)) {
-        fs.mkdirSync(outDir, { recursive: true });
+    const outDir = path.resolve(cwd, 'src', 'embedded');
+    fs.mkdirSync(outDir, { recursive: true });
+
+    let generatedCpp;
+    if (entry) {
+        generatedCpp = compileEntryToLvgl(entry);
+        console.log(`📄 Entry: ${entry}`);
+    } else {
+        // Demo fallback when no app entry exists in cwd.
+        const { DanpheThorVGTranspiler } = require('../../thorvg/DanpheThorVGTranspiler');
+        const transpiler = new DanpheThorVGTranspiler();
+        const demoAST = [
+            { tag: 'h1', text: 'Danphe Embedded Screen' },
+            { tag: 'p', stateKey: 'sys_battery_level' },
+            { tag: 'button', text: '⚡ Activate Engine' },
+            { tag: 'button', text: '🛑 Emergency Stop' },
+            { tag: 'slider' }
+        ];
+        generatedCpp = transpiler.transpileToCpp(demoAST, 'MainScreen');
     }
 
-    // Default Demo Component if no pages directory
-    const demoAST = [
-        { tag: 'h1', text: 'Danphe Embedded Screen' },
-        { tag: 'p', stateKey: 'sys_battery_level' },
-        { tag: 'button', text: '⚡ Activate Engine' },
-        { tag: 'button', text: '🛑 Emergency Stop' },
-        { tag: 'slider' }
-    ];
-
-    const generatedCpp = transpiler.transpileToCpp(demoAST, 'MainScreen');
     const targetFile = path.join(outDir, 'danphe_thorvg_screen.cpp');
     fs.writeFileSync(targetFile, generatedCpp, 'utf8');
 

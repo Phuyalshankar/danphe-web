@@ -1,0 +1,61 @@
+{
+  "name": "danphe-native-pro",
+  "version": "2.0.0",
+  "description": "Danphe-Native Pro: Pure 16-Bit Register Engine, 24-Byte Binary Protocol, Dual-Bus SISO Highway, Zero-Regex Lexer/Parser, Zero JSON",
+  "main": "cli/index.js",
+  "types": "types/index.d.ts",
+  "bin": {
+    "danphe-pro": "bin/danphe-pro.js",
+    "danphe": "bin/danphe-pro.js"
+  },
+  "files": [
+    "bin/",
+    "cli/",
+    "types/",
+    "core-android/",
+    "core-cpp/",
+    "cpp/",
+    "include/",
+    "icons/",
+    "packs/",
+    "register-plan/",
+    "scaffold-app/",
+    "!scaffold-app/dist/**",
+    "docs/",
+    "android/",
+    "!android/.gradle/**",
+    "!android/build/**",
+    "!android/app/build/**",
+    "!android/app/.cxx/**",
+    "!android/local.properties",
+    "!android/.idea/**",
+    "!android/app/src/main/assets/dev_host.txt",
+    "!android/app/src/main/assets/hotpatch_port.txt",
+    "test/",
+    "!test/titan_data.wal",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Phuyalshankar/danphe-native-pro.git"
+  },
+  "scripts": {
+    "test": "node test/run_all_tests.js"
+  },
+  "keywords": [
+    "danphe",
+    "register-engine",
+    "dual-bus",
+    "siso",
+    "no-regex",
+    "zero-json",
+    "android",
+    "lvgl"
+  ],
+  "author": "Danphe-Native Core Team",
+  "license": "MIT"
+}
