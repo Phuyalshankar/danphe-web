@@ -1616,6 +1616,17 @@ class DolphinWebEngine {
               var btnVal = btn.getAttribute('data-tx-val') || btn.getAttribute('tx-value');
               if (btnVal === null) return;
               var isBtnMatch = String(btnVal) === curSubTab;
+              var dualMeta = btn.getAttribute('data-tx-meta');
+              if (isBtnMatch && dualMeta) {
+                dualMeta.split(';').forEach(function(pair) {
+                  var eq = pair.indexOf('=');
+                  if (eq > 0) {
+                    var mk = pair.slice(0, eq).trim(), mv = pair.slice(eq + 1).trim();
+                    var curMv = state[mk] !== undefined ? state[mk] : state['bus:' + mk];
+                    if (curMv !== undefined && String(curMv).toLowerCase() !== mv.toLowerCase()) isBtnMatch = false;
+                  }
+                });
+              }
               btn.classList.toggle('active', isBtnMatch);
               if (rReg === '11' || btn.classList.contains('bg-slate-900') || btn.classList.contains('bg-indigo-600')) {
                 if (isBtnMatch) {
