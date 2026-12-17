@@ -122,8 +122,13 @@ async function cmdLvgl(args = []) {
     }
 
     const runArgs = headless ? ['--headless', result.dolpPath] : [result.dolpPath];
+    const runEnv = { ...process.env };
+    if (!runEnv.DANPHE_SSE_URL && config.telemetryUrl) {
+        runEnv.DANPHE_SSE_URL = String(config.telemetryUrl).replace(/\/+$/, '') + '/sse';
+    }
     const runRes = spawnSync(exePath, runArgs, {
         cwd: path.dirname(entryPath),
+        env: runEnv,
         stdio: 'inherit'
     });
     if (runRes.status !== 0) {

@@ -139,13 +139,20 @@ class Tailwind12BankRegistry {
             const token = tokens[i].trim();
             if (!token) continue;
 
-            // Handle responsive overrides (e.g. md:flex-row, lg:flex-row, md:w-*, sm:*, xl:*)
+            // Handle responsive overrides (e.g. md:flex-row, lg:flex-row, md:w-*, xl:grid-cols-*)
             if (token.startsWith('md:') || token.startsWith('lg:') || token.startsWith('xl:') || token.startsWith('sm:') || token.startsWith('2xl:')) {
                 const colonIdx = token.indexOf(':');
                 const sub = token.substring(colonIdx + 1);
                 if (sub === 'flex-row') state.mdDir = 1;
                 else if (sub === 'flex-col') state.mdDir = 0;
-                else if (sub.startsWith('w-')) {
+                else if (sub.startsWith('grid-cols-')) {
+                    const gTmp = { gridCols: 0 };
+                    if (Bank07_GridGap.canHandle(sub) && Bank07_GridGap.apply(sub, gTmp) && gTmp.gridCols >= 2) {
+                        state.gridCols = gTmp.gridCols;
+                        state.gridColsSlot = gTmp.gridColsSlot;
+                        state.isGrid = true;
+                    }
+                } else if (sub.startsWith('w-')) {
                     if (Bank10_Dimensions.canHandle(sub)) {
                         const temp = {};
                         Bank10_Dimensions.apply(sub, temp);

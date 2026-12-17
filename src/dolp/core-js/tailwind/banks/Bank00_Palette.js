@@ -217,8 +217,17 @@ class Bank00_Palette {
                 return true;
             }
         } else if (token.startsWith('bg-')) {
+            const slashPos = token.indexOf('/');
+            const alphaVal = slashPos !== -1 ? parseInt(token.substring(slashPos + 1), 10) : NaN;
             const parsed = parseColorToken(token, 3);
             if (parsed) {
+                if (!isNaN(alphaVal) && alphaVal <= 20 && parsed.colorName === 'white') {
+                    if (!state.bgColorId) {
+                        state.bgColorId = COLOR_SLOTS.slate;
+                        state.bgShade = 212;
+                    }
+                    return true;
+                }
                 state.bgColorId = COLOR_SLOTS[parsed.colorName];
                 state.bgShade = parsed.shade;
                 return true;
