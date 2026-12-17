@@ -12,6 +12,7 @@
  */
 
 const DolphinWebEngine = require('./web/DolphinWebEngine');
+const SharedJsxCompiler = require('./web/SharedJsxCompiler');
 const TitanCompiler = require('./compiler/TitanCompiler');
 const TitanLvglCompiler = require('./compiler/TitanLvglCompiler');
 const { DolphinBinaryProtocol } = require('./protocol/DolphinBinaryProtocol');
@@ -29,6 +30,7 @@ try {
 class DanpheNativePipeline {
   constructor() {
     this.webEngine = new DolphinWebEngine();
+    this.sharedJsxCompiler = new SharedJsxCompiler({ webEngine: this.webEngine });
     this.titanCompiler = new TitanCompiler();
     this.lvglCompiler = new TitanLvglCompiler();
     this.binaryProtocol = new DolphinBinaryProtocol();
@@ -39,6 +41,13 @@ class DanpheNativePipeline {
    */
   toWeb(vnode, seoOptions = {}, initialState = {}) {
     return this.webEngine.renderToWebHTML(vnode, seoOptions, initialState);
+  }
+
+  /**
+   * 🌐 1b. Compile Single Shared JSX File (+ ./pages/*) directly to Web HTML5
+   */
+  compileSharedJsx(entryFile, options = {}) {
+    return this.sharedJsxCompiler.compileFile(entryFile, options);
   }
 
   /**

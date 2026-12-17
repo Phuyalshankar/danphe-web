@@ -62,6 +62,12 @@ async function waitForRealRender() {
     check('history pushState sync present', html.includes('pushState'));
     check('SSR home has no fallback banner', !html.includes('SSR render failed'));
     check('SSR home includes live battery icon attrs', html.includes('data-icon-family="battery"'));
+    check('form input collector present', html.includes('function collectInputValues'));
+    check('data-tx-val action value forwarding present', html.includes("getAttribute('data-tx-val')"));
+    check('isRouteSlot guard present for :: actions', html.includes('var isRouteSlot'));
+    check('isTabNamespace guard present for active highlight', html.includes('var isTabNamespace'));
+    check('dynamic screenMap from app screens (no hardcoded telemetry)', !html.includes("'telemetry': '1'"));
+    check('SSE nav::current sync present', html.includes("key === 'nav::current'"));
   }
   try { srv.stop(); } catch (_) {}
   await new Promise((r) => setTimeout(r, 200));

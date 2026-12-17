@@ -87,11 +87,14 @@ async function cmdDev(args) {
     setupAdbReverse(titanPort);
 
     const server = new DevServer({
-        host:     config.dev?.host || '0.0.0.0',
+        host:            config.dev?.host || '0.0.0.0',
         port,
         httpPort,
         titanPort,
-        watchDir: cwd,
+        watchDir:        cwd,
+        production:      Boolean(config.security?.production || process.env.DANPHE_PRODUCTION === '1' || process.env.NODE_ENV === 'production'),
+        securityHeaders: config.security?.securityHeaders,
+        tcpAllowlist:    config.security?.tcpAllowlist || null,
     });
     global.dolphinDevServer = server;
 

@@ -38,6 +38,11 @@
  */
 
 const { Buffer } = require('buffer');
+const crypto = require('crypto');
+
+const DSIG_MAGIC = Buffer.from('DSIG', 'ascii');
+const DSIG_TRAILER_LEN = 49;
+const LICENSE_TIER = Object.freeze({ DEMO: 0, COMMERCIAL: 1, FLEET: 2 });
 
 // Protocol constants
 const MAGIC        = Buffer.from('DOLP');
@@ -172,6 +177,10 @@ class DolphinBinaryProtocol {
      */
     deserialize(bundle) {
         if (!Buffer.isBuffer(bundle)) bundle = Buffer.from(bundle);
+        if (bundle.length >= 24 + DSIG_TRAILER_LEN &&
+            bundle.slice(bundle.length - DSIG_TRAILER_LEN, bundle.length - DSIG_TRAILER_LEN + 4).equals(DSIG_MAGIC)) {
+            bundle = bundle.slice(0, bundle.length - DSIG_TRAILER_LEN);
+        }
 
         if (bundle.length < 24) {
             throw new Error('Bundle too small — minimum 24 bytes required');
@@ -338,6 +347,9 @@ class DolphinBinaryProtocol {
             0x22: 'Location',   0x23: 'Bluetooth',  0x24: 'Haptics',
             0x25: 'Battery',    0x26: 'Sensors',    0x27: 'WebRTCVideo',
             0x28: 'WebRTCAudio',
+            0x58: 'Gauge',      0x59: 'Chart',       0x5A: 'DataTable',
+            0x5B: 'FlowGraph',  0x5C: 'MetricMatrix', 0x5D: 'SchemaForm',
+            0x5E: 'DrawVM',
             0x70: 'VideoCall',  0x71: 'VideoStream', 0x72: 'AudioStream',
             0x73: 'TitanDisk',  0x74: 'Hoster',
             0x00: 'Unknown'
@@ -373,6 +385,55 @@ class DolphinBinaryProtocol {
         ];
         return lines.join('\n');
     }
+
+    static signBundle(bundle, secretKey, options = {}) {
+        const raw = Buffer.isBuffer(bundle) ? bundle : Buffer.from(bundle);
+        const tier = (options.tier !== undefined ? options.tier : LICENSE_TIER.COMMERCIAL) & 0xFF;
+        const expiry = (options.expiryEpochSec || 0) >>> 0;
+        const hwId = options.hardwareId ? String(options.hardwareId) : '';
+        const hwHash = hwId
+            ? crypto.createHash('sha256').update(hwId, 'utf8').digest().slice(0, 8)
+            : Buffer.alloc(8);
+        const meta = Buffer.alloc(17);
+        DSIG_MAGIC.copy(meta, 0);
+        meta.writeUInt8(tier, 4);
+        meta.writeUInt32LE(expiry, 5);
+        hwHash.copy(meta, 9, 0, 8);
+        const mac = crypto.createHmac('sha256', secretKey).update(raw).update(meta).digest();
+        return Buffer.concat([raw, meta, mac]);
+    }
+
+    static verifySignedBundle(signedBuf, secretKey, options = {}) {
+        const buf = Buffer.isBuffer(signedBuf) ? signedBuf : Buffer.from(signedBuf);
+        if (buf.length < 24 + DSIG_TRAILER_LEN ||
+            !buf.slice(buf.length - DSIG_TRAILER_LEN, buf.length - DSIG_TRAILER_LEN + 4).equals(DSIG_MAGIC)) {
+            return { valid: false, reason: 'UNSIGNED_OR_NO_TRAILER', tier: LICENSE_TIER.DEMO, bundle: buf };
+        }
+        const rawLen = buf.length - DSIG_TRAILER_LEN;
+        const raw = buf.slice(0, rawLen);
+        const meta = buf.slice(rawLen, rawLen + 17);
+        const sig = buf.slice(rawLen + 17);
+        const expected = crypto.createHmac('sha256', secretKey).update(raw).update(meta).digest();
+        if (!crypto.timingSafeEqual(sig, expected)) {
+            return { valid: false, reason: 'SIGNATURE_INVALID', tier: LICENSE_TIER.DEMO, bundle: null };
+        }
+        const tier = meta.readUInt8(4);
+        const expiryEpochSec = meta.readUInt32LE(5);
+        const hwHash = meta.slice(9, 17);
+        const hwLocked = !hwHash.equals(Buffer.alloc(8));
+        if (hwLocked) {
+            const devId = options.deviceId ? String(options.deviceId) : '';
+            const devHash = devId ? crypto.createHash('sha256').update(devId, 'utf8').digest().slice(0, 8) : Buffer.alloc(8);
+            if (!devId || !crypto.timingSafeEqual(hwHash, devHash)) {
+                return { valid: false, reason: 'HARDWARE_MISMATCH', tier, expiryEpochSec, hwLocked: true, bundle: null };
+            }
+        }
+        const nowSec = options.nowEpochSec !== undefined ? options.nowEpochSec : Math.floor(Date.now() / 1000);
+        if (expiryEpochSec > 0 && nowSec > expiryEpochSec) {
+            return { valid: false, reason: 'EXPIRED', tier, expiryEpochSec, hwLocked, bundle: null };
+        }
+        return { valid: true, reason: 'OK', tier, expiryEpochSec, hwLocked, bundle: raw };
+    }
 }
 
-module.exports = { DolphinBinaryProtocol, CMD, FLAGS_NONE, FLAGS_COMPRESSED, FLAGS_HAS_ASSETS };
+module.exports = { DolphinBinaryProtocol, CMD, FLAGS_NONE, FLAGS_COMPRESSED, FLAGS_HAS_ASSETS, LICENSE_TIER, DSIG_TRAILER_LEN };

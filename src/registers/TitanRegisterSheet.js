@@ -23,6 +23,9 @@ const REGISTERS = Object.freeze({
     SYS_HEARTBEAT:              0x0002, // 2: Watchdog Heartbeat Frame Ticker
     SYS_AUTH_TOKEN:             0x0003, // 3: Rolling Bearer Security Token
     SYS_STATUS_FLAGS:           0x0004, // 4: System Flags (Ready, Running, Suspended)
+    SYS_AUTH_ROLE:              0x0005, // 5: Active User Role Slot (master, admin, teacher, ...)
+    SYS_AUTH_CAPS:              0x0006, // 6: Active Capability Module Set Slot
+    SYS_TENANT_ID:              0x0007, // 7: Active Multi-Tenant Scope Slot
     SYS_ROUTE:                  0x000A, // 10: Active UI Page / View Route
     SYS_THEME_MODE:             0x000C, // 12: Theme Mode (0=Auto, 1=Dark, 2=Light)
     SYS_CPU_USAGE:              0x0010, // 16: CPU Load % (0 - 100)

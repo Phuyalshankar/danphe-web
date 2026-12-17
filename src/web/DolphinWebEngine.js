@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 
 const WebCSS = require('./WebCSS');
+const PanelWebWidgets = require('./PanelWebWidgets');
 const WebStateEngine = require('./WebStateEngine');
 const WebMultimedia = require('./WebMultimedia');
 const WebNavigation = require('./WebNavigation');
@@ -65,14 +66,37 @@ class DolphinWebEngine {
         return WebStateEngine.parseStateKeyString(str, stateMap, this._escapeHTML.bind(this));
     }
 
+    _isNonWebTarget(rawTarget) {
+        if (!rawTarget) return false;
+        const cleaned = String(rawTarget).toLowerCase()
+            .split(',').join(' ')
+            .split(';').join(' ')
+            .split('\t').join(' ')
+            .split('\n').join(' ')
+            .split('\r').join(' ');
+        const parts = cleaned.split(' ');
+        let hasWebInclude = false;
+        let hasNonWebOnly = false;
+        for (let i = 0; i < parts.length; i++) {
+            const tok = parts[i];
+            if (!tok) continue;
+            if (tok === '!web' || tok === '!browser' || tok === '!desktop') return true;
+            if (tok === 'web' || tok === 'webonly' || tok === 'browser' || tok === 'desktop' || tok === 'seo' || tok === 'all' || tok === 'universal' || tok === 'any') {
+                hasWebInclude = true;
+            } else if (tok === 'mobile' || tok === 'mobileonly' || tok === 'android' || tok === 'ios' || tok === 'phone' || tok === 'native' || tok === 'nativeonly' || tok === 'lvgl' || tok === 'embedded' || tok === 'mcu') {
+                hasNonWebOnly = true;
+            }
+        }
+        return !hasWebInclude && hasNonWebOnly;
+    }
+
     /**
      * Converts a Dolphin Native Component VNode into Semantic HTML5 with NanoStore State Resolution
      */
     vnodeToHTML(vnode, stateMap = {}) {
-        // Target filtering for Web Engine: skip mobile-only elements
-        const rawTarget = vnode ? (vnode.target || (vnode.props && vnode.props.target) || (vnode.attributes && vnode.attributes.target)) : '';
-        const vnodeTarget = String(rawTarget || '').toLowerCase();
-        if (vnodeTarget === 'mobile' || vnodeTarget === 'android' || vnodeTarget === 'ios' || vnodeTarget === 'phone') {
+        // Target filtering for Web Engine: skip native/mobile-only elements
+        const rawTarget = vnode ? (vnode.target || (vnode.props && (vnode.props.target || vnode.props.platform)) || (vnode.attributes && (vnode.attributes.target || vnode.attributes.platform))) : '';
+        if (this._isNonWebTarget(rawTarget)) {
             return '';
         }
 
@@ -135,8 +159,7 @@ class DolphinWebEngine {
         }
 
         // PLATFORM FILTERING: If tag is marked for mobile/native, skip for Web HTML!
-        const attrTarget = String(props.target || props.platform || '').toLowerCase().trim();
-        if (attrTarget === 'mobile' || attrTarget === 'android' || attrTarget === 'native' || attrTarget === 'lvgl' || attrTarget === 'mcu') {
+        if (this._isNonWebTarget(props.target || props.platform)) {
             return '';
         }
 
@@ -146,6 +169,12 @@ class DolphinWebEngine {
         }
 
         const children = props.children || vnode.children || vnode.text || [];
+
+        // Functional Component expansion (e.g. <DashboardPage />, <StudentsPage />)
+        if (typeof vnode.tag === 'function') {
+            const expanded = vnode.tag({ ...props, children });
+            return this.vnodeToHTML(expanded, stateMap);
+        }
 
         // Determine HTML tag
         const compTypeProp = String(props.type || '').toLowerCase();
@@ -342,14 +371,20 @@ class DolphinWebEngine {
             if (!front && extras.length) front = extras.shift();
             if (!front && back) { front = back; back = null; }
             const idAttr = props.id ? ` id="${this._escapeHTML(props.id)}"` : '';
-            const colVal = props['data-col'] || props.dataCol || props.collection;
+            const entVal = props.entity || props['data-entity'];
+            const entAttr = entVal ? ` entity="${this._escapeHTML(String(entVal))}" data-entity="${this._escapeHTML(String(entVal))}"` : '';
+            const colVal = props['data-col'] || props.dataCol || props.collection || entVal;
             const colAttr = colVal ? ` data-col="${this._escapeHTML(String(colVal))}"` : '';
             const docVal = props['data-id'] || props.dataId;
             const docAttr = docVal !== undefined && docVal !== null && docVal !== '' ? ` data-id="${this._escapeHTML(String(docVal))}"` : '';
+            const fCan = props.can !== undefined ? props.can : props['data-can'];
+            const fCanAttr = fCan !== undefined ? ` data-can="${this._escapeHTML(String(fCan))}"` : '';
+            const fRoles = props.roles !== undefined ? props.roles : props['data-roles'];
+            const fRolesAttr = fRoles !== undefined ? ` data-roles="${this._escapeHTML(String(fRoles))}"` : '';
             if (!back) {
-                return `<div class="titan-flipcard ${this._escapeHTML(flipWebClasses)}"${idAttr}${colAttr}${docAttr} style="${this._escapeHTML(inlineStyle)}">${front || ''}${extras.join('')}</div>`;
+                return `<div class="titan-flipcard ${this._escapeHTML(flipWebClasses)}"${idAttr}${entAttr}${colAttr}${docAttr}${fCanAttr}${fRolesAttr} style="${this._escapeHTML(inlineStyle)}">${front || ''}${extras.join('')}</div>`;
             }
-            return `<div class="titan-flipcard flip3d ${this._escapeHTML(flipWebClasses)}"${idAttr}${colAttr}${docAttr} style="${this._escapeHTML(inlineStyle)}"><div class="titan-flipcard-inner"><div class="flip-face-front">${front || ''}${extras.join('')}</div><div class="flip-face-back">${back}</div></div></div>`;
+            return `<div class="titan-flipcard flip3d ${this._escapeHTML(flipWebClasses)}"${idAttr}${entAttr}${colAttr}${docAttr}${fCanAttr}${fRolesAttr} style="${this._escapeHTML(inlineStyle)}"><div class="titan-flipcard-inner"><div class="flip-face-front">${front || ''}${extras.join('')}</div><div class="flip-face-back">${back}</div></div></div>`;
         }
 
         if (rawTag === 'slider' || rawTag === 'range' || compTypeProp === '0x19' || compTypeProp === 'slider') {
@@ -367,6 +402,9 @@ class DolphinWebEngine {
             const actionAttr = action ? `data-action="${this._escapeHTML(action)}" tb-on:input="action:${this._escapeHTML(action)}"` : '';
             return `<input type="range" class="${this._escapeHTML(webClasses)}" min="${min}" max="${max}" step="${step}" value="${this._escapeHTML(String(curVal))}" ${actionAttr} ${sKeyAttr} style="${this._escapeHTML(sliderStyle)}" />`;
         }
+
+        const panelHtml = PanelWebWidgets.renderPanelTag(rawTag, props, stateMap, inlineStyle, (s) => this._escapeHTML(s));
+        if (panelHtml !== null) return panelHtml;
 
         if (rawTag === 'thorvg' || rawTag === 'nativecanvas' || compTypeProp === '0x61' || compTypeProp === 'thorvg') {
             const svgContent = props.svg || props.src || props.d || '';
@@ -418,8 +456,22 @@ class DolphinWebEngine {
         }
 
         const rawTx = props.tx !== undefined ? props.tx : (props.action || props['data-tx']);
-        const txVal = (rawTx && typeof rawTx === 'object' && rawTx.fullName) ? rawTx.fullName : (rawTx && typeof rawTx === 'object' && rawTx.name ? `${rawTx.parent || 'nav'}::${rawTx.name}` : rawTx);
-        const txValue = props.txValue !== undefined ? props.txValue : (props['tx-value'] !== undefined ? props['tx-value'] : (props.value !== undefined ? props.value : null));
+        const rawTxBase = (rawTx && typeof rawTx === 'object')
+            ? (rawTx._baseReg !== undefined ? rawTx._baseReg : (rawTx._fields ? rawTx.reg : undefined))
+            : undefined;
+        const txVal = (rawTx && typeof rawTx === 'object' && rawTx.fullName && rawTx._fields === undefined)
+            ? rawTx.fullName
+            : (rawTxBase !== undefined
+                ? String(rawTxBase)
+                : ((rawTx && typeof rawTx === 'object' && rawTx.name) ? `${rawTx.parent || 'nav'}::${rawTx.name}` : rawTx));
+        const rawTxValue = props.txValue !== undefined ? props.txValue : (props['tx-value'] !== undefined ? props['tx-value'] : (props.val !== undefined ? props.val : (props.value !== undefined ? props.value : null)));
+        let txValue = (rawTxValue && typeof rawTxValue === 'object')
+            ? (rawTxValue.val !== undefined ? rawTxValue.val : (rawTxValue.fullName || rawTxValue._baseReg || String(rawTxValue)))
+            : rawTxValue;
+        if (rawTx && typeof rawTx === 'object' && rawTx._fields instanceof Map && typeof txValue === 'string') {
+            const matchedTxField = rawTx.getField ? rawTx.getField(txValue) : rawTx._fields.get(txValue);
+            if (matchedTxField && matchedTxField.val !== undefined) txValue = matchedTxField.val;
+        }
         if (txVal !== undefined) {
             let busAction;
             if ((!isNaN(Number(txVal)) || (typeof txVal === 'string' && (txVal.startsWith('0x') || txVal.startsWith('0X')))) && !String(txVal).includes(':')) {
@@ -443,7 +495,17 @@ class DolphinWebEngine {
         }
 
         const rawRx = props.rx !== undefined ? props.rx : (props.bus !== undefined ? props.bus : (props['data-rx'] || props['data-bus']));
-        const rxVal = (rawRx && typeof rawRx === 'object' && rawRx.fullName) ? rawRx.fullName : rawRx;
+        const isRouteWrapper = (props.page !== undefined || props['data-page'] !== undefined || props.when !== undefined || props.show !== undefined || props.notPage !== undefined || props.hideOn !== undefined);
+        const rxVal = (rawRx && typeof rawRx === 'object')
+            ? ((rawRx._fields && rawRx._name) ? rawRx._name : (rawRx.fullName || (rawRx._baseReg !== undefined ? String(rawRx._baseReg) : rawRx)))
+            : rawRx;
+        const rxBase = (rawRx && typeof rawRx === 'object')
+            ? (rawRx._baseReg !== undefined ? rawRx._baseReg : (rawRx._fields ? rxVal_reg(rawRx) : undefined))
+            : undefined;
+        function rxVal_reg(o) { return o && o.reg !== undefined ? o.reg : undefined; }
+        if (rxBase !== undefined && isRouteWrapper) {
+            attrs.push(`data-route-reg="${rxBase}"`);
+        }
         if (rawRx && typeof rawRx === 'object' && rawRx.slot && props.slot === undefined) {
             attrs.push(`slot="${rawRx.slot}"`);
             attrs.push(`data-slot="${rawRx.slot}"`);
@@ -451,17 +513,42 @@ class DolphinWebEngine {
         if (rxVal !== undefined) {
             attrs.push(`rx="${this._escapeHTML(rxVal)}"`);
             attrs.push(`data-rx="${this._escapeHTML(rxVal)}"`);
-            // Only add data-bus & tb-text if NOT a collection repeater list container!
-            if (!props.collection && !props['data-collection'] && !props.repeat && !props['data-repeat']) {
+            // Only add data-bus & tb-text if NOT a collection repeater OR page/when route wrapper!
+            if (!isRouteWrapper && !props.collection && !props['data-collection'] && !props.repeat && !props['data-repeat']) {
                 attrs.push(`data-bus="${this._escapeHTML(rxVal)}"`);
                 attrs.push(`tb-text="${this._escapeHTML(rxVal)}"`);
             }
         }
 
-        // 🧭 Universal Route Viewports (including nav.home, nav.settings)
-        if (props.page !== undefined || props['data-page'] !== undefined) {
-            const rawPage = props.page !== undefined ? props.page : props['data-page'];
-            const pageStr = (rawPage && typeof rawPage === 'object' && rawPage.fullName) ? rawPage.fullName : String(rawPage);
+        // 🧭 Universal Route Viewports (matches Native page={}, when={}, show={}, plus nav.home)
+        const rawPageProp = props.page !== undefined ? props.page : (props['data-page'] !== undefined ? props['data-page'] : (props.when !== undefined ? props.when : props.show));
+        const rawNotPage = props.notPage !== undefined ? props.notPage : (props.hideOn !== undefined ? props.hideOn : props['data-not-page']);
+        if (rawNotPage !== undefined && rawPageProp === undefined) {
+            const npStr = String(rawNotPage).split(',').map(part => {
+                const s = part.trim();
+                if (isRouteWrapper && rawRx && typeof rawRx === 'object' && rawRx._fields instanceof Map) {
+                    const matched = rawRx.getField ? rawRx.getField(s) : rawRx._fields.get(s);
+                    if (matched && matched.val !== undefined) return String(matched.val);
+                }
+                return s;
+            }).join(',');
+            const negStr = '!' + npStr;
+            attrs.push(`page="${this._escapeHTML(negStr)}"`);
+            attrs.push(`data-page="${this._escapeHTML(negStr)}"`);
+        }
+        if (rawPageProp !== undefined) {
+            let pageStr;
+            if (rawPageProp && typeof rawPageProp === 'object') {
+                pageStr = (isRouteWrapper && rawRx && rawRx._fields instanceof Map && rawPageProp.val !== undefined)
+                    ? String(rawPageProp.val)
+                    : (rawPageProp.fullName || (rawPageProp.val !== undefined ? String(rawPageProp.val) : String(rawPageProp)));
+            } else {
+                pageStr = String(rawPageProp);
+                if (isRouteWrapper && rawRx && typeof rawRx === 'object' && rawRx._fields instanceof Map) {
+                    const matchedPageField = rawRx.getField ? rawRx.getField(pageStr) : rawRx._fields.get(pageStr);
+                    if (matchedPageField && matchedPageField.val !== undefined) pageStr = String(matchedPageField.val);
+                }
+            }
             attrs.push(`page="${this._escapeHTML(pageStr)}"`);
             attrs.push(`data-page="${this._escapeHTML(pageStr)}"`);
         }
@@ -517,6 +604,8 @@ class DolphinWebEngine {
         } else if (htmlTag === 'iframe') {
             attrs.push('allow="autoplay; fullscreen"');
             attrs.push('frameborder="0"');
+        } else if (htmlTag === 'script' && props.type) {
+            attrs.push(`type="${this._escapeHTML(String(props.type))}"`);
         }
         if (props.alt) attrs.push(`alt="${this._escapeHTML(props.alt)}"`);
         if (props.placeholder) attrs.push(`placeholder="${this._escapeHTML(props.placeholder)}"`);
@@ -533,9 +622,17 @@ class DolphinWebEngine {
             attrs.push(`collection="${this._escapeHTML(props.collection)}"`);
             attrs.push(`data-collection="${this._escapeHTML(props.collection)}"`);
         }
+        if (props.entity !== undefined) {
+            attrs.push(`entity="${this._escapeHTML(props.entity)}"`);
+            attrs.push(`data-entity="${this._escapeHTML(props.entity)}"`);
+        }
+        const rawCan = props.can !== undefined ? props.can : props['data-can'];
+        if (rawCan !== undefined) attrs.push(`data-can="${this._escapeHTML(rawCan)}"`);
+        const rawRoles = props.roles !== undefined ? props.roles : props['data-roles'];
+        if (rawRoles !== undefined) attrs.push(`data-roles="${this._escapeHTML(rawRoles)}"`);
 
         // Pass-through SVG & Custom HTML attributes
-        const reservedProps = ['id', 'className', 'class', 'action', 'stateKey', 'statekey', 'src', 'alt', 'placeholder', 'href', 'style', 'children', 'target', 'platform', 'type', 'value', 'inputType', 'autoPlay', 'autoplay', 'loop', 'muted', 'playsInline', 'playsinline', 'webkit-playsinline', 'controls'];
+        const reservedProps = ['id', 'className', 'class', 'action', 'stateKey', 'statekey', 'src', 'alt', 'placeholder', 'href', 'style', 'children', 'target', 'platform', 'type', 'value', 'inputType', 'autoPlay', 'autoplay', 'loop', 'muted', 'playsInline', 'playsinline', 'webkit-playsinline', 'controls', 'rx', 'tx', 'val', 'txValue', 'tx-value', 'page', 'data-page', 'notPage', 'hideOn', 'data-not-page', 'fetch', 'when', 'show', 'subpage', 'data-subpage', 'can', 'data-can', 'roles', 'data-roles', 'entity'];
         Object.keys(props).forEach(key => {
             if (!reservedProps.includes(key) && typeof props[key] !== 'object' && typeof props[key] !== 'function') {
                 const attrName = key === 'viewBox' ? 'viewBox' : (key.toLowerCase().startsWith('on') ? key.toLowerCase() : key.replace(/([A-Z])/g, '-$1').toLowerCase());
@@ -656,6 +753,27 @@ class DolphinWebEngine {
 
         const mergedInitialState = { ...WebStateEngine.getDefaultState(), ...initialState };
         const bodyHTML = this.vnodeToHTML(pageVNode, mergedInitialState);
+        const screensList = Array.isArray(seoConfig.screens) && seoConfig.screens.length
+            ? seoConfig.screens.map(s => String(s).trim().toLowerCase()).filter(Boolean)
+            : ['home', 'telemetry', 'controls', 'settings', 'icons', 'about', 'contact'];
+        const clientScreenMap = {};
+        screensList.forEach((s, idx) => { clientScreenMap[s] = String(idx); });
+        const defaultScreen = screensList.includes('home') ? 'home' : (screensList[0] || 'home');
+        const actionEndpoint = seoConfig.actionEndpoint !== undefined ? seoConfig.actionEndpoint : '/action';
+        const sseEndpoint = seoConfig.sseEndpoint !== undefined ? seoConfig.sseEndpoint : '/sse';
+        // SSR the real theme on <body> (the template used a hardcoded bg-everest, so every
+        // app flashed the Everest photo until the client script corrected it).
+        const ssrTheme = String(mergedInitialState['theme::current'] || mergedInitialState.theme || 'danphe')
+            .toLowerCase().replace(/^bg-/, '');
+        const ssrBodyClass = 'bg-' + ssrTheme + (ssrTheme === 'light' ? ' theme-light' : '');
+        // Cache-busting stamp for the app stylesheet. The dev server rebuilds the CSS layer on
+        // start, so the served file's mtime changes exactly when the stylesheet changes. Without
+        // it, browsers that cached /dolphincss.css under the old max-age policy keep a stale sheet.
+        let cssVersion = '1';
+        try {
+            const cssPath = process.env.DANPHE_DOLPHIN_CSS_PATH;
+            if (cssPath && fs.existsSync(cssPath)) cssVersion = String(Math.round(fs.statSync(cssPath).mtimeMs));
+        } catch (e) {}
 
         return `<!DOCTYPE html>
 <html lang="en" data-theme-mode="dark" data-theme="dolphin">
@@ -674,11 +792,13 @@ class DolphinWebEngine {
     ${ogImage ? `<meta property="og:image" content="${this._escapeHTML(ogImage)}">` : ''}
     ${canonicalUrl ? `<link rel="canonical" href="${this._escapeHTML(canonicalUrl)}">` : ''}
 
-    <!-- 🐬 DolphinCSS Native UI Engine (Offline-First) -->
-    <link rel="stylesheet" href="/dolphincss.css" />
-    <link rel="stylesheet" href="/assets/cdn/dolphin-css.css" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
-    <!-- Danphe inbuilt icons render as inline SVG (offline); FontAwesome CDN above is the only icon-font dependency -->
+    <!-- 🐬 DolphinCSS Native UI Engine (Offline-First)
+         The /assets/cdn/dolphin-css.css link was a byte-for-byte duplicate of /dolphincss.css
+         (DevServer maps both paths to node_modules/dolphincss) — removed, so the base sheet
+         is downloaded once instead of twice.
+         Font Awesome is not loaded globally any more: built-in icon tags render inline SVG and
+         the stylesheet is injected on demand only when an unknown icon falls back to fa-solid. -->
+    <link rel="stylesheet" href="/dolphincss.css?v=${cssVersion}" />
     <style>
         ${WebCSS.getBaseStyles()}
         .titan-flipcard, flip-card { display: block; width: 100%; position: relative; perspective: 1200px; }
@@ -711,8 +831,9 @@ class DolphinWebEngine {
     <script>
     ${titanDomBundle}
     </script>
+    ${seoConfig.extraHead || ''}
 </head>
-<body class="bg-everest">
+<body class="${ssrBodyClass}">
     <div id="root">${bodyHTML}</div>
 
     ${WebNavigation.getDrawerHTML(Array.isArray(seoConfig.screens) ? seoConfig.screens : null)}
@@ -723,28 +844,189 @@ class DolphinWebEngine {
       (function() {
         var state = ${JSON.stringify(mergedInitialState)};
         var initialState = JSON.parse(JSON.stringify(state));
+        window.__danpheWebState = state;
         var tempTimers = {};
         var stateListeners = [];
+        var _rxNodeMap = null;
+        function buildRxIndex() {
+          var map = Object.create(null);
+          function addKey(k, el) {
+            if (!k) return;
+            var lk = String(k).toLowerCase();
+            if (!map[lk]) map[lk] = [];
+            if (map[lk].indexOf(el) === -1) map[lk].push(el);
+          }
+          document.querySelectorAll('[data-state-key], [data-bus], [data-rx], [rx], [data-panel-op][data-rx]').forEach(function(el) {
+            if (el.hasAttribute('collection') || el.hasAttribute('data-collection') || el.hasAttribute('data-route-reg')) return;
+            addKey(el.getAttribute('data-state-key'), el);
+            addKey(el.getAttribute('data-bus'), el);
+            addKey(el.getAttribute('data-rx') || el.getAttribute('rx'), el);
+          });
+          _rxNodeMap = map;
+        }
+        window.__danpheInvalidateSlotIndex = function() { _rxNodeMap = null; };
+        function applyScalarToEl(el, val) {
+          if (val === undefined || val === null || typeof val === 'object') return;
+          if (el.hasAttribute('data-panel-op')) {
+            if (window.__danpheUpdatePanelWidget) {
+              var prx = el.getAttribute('data-rx');
+              var pslot = el.getAttribute('data-slot');
+              window.__danpheUpdatePanelWidget(prx, val, pslot && pslot !== '0' ? pslot : undefined);
+            }
+            return;
+          }
+          if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
+            if (document.activeElement !== el) el.value = String(val);
+          } else {
+            el.textContent = String(val);
+          }
+        }
+        function notifyStateListeners(changedKey, changedVal) {
+          stateListeners.forEach(function(l) { try { l(changedKey, changedVal); } catch (e) {} });
+        }
+        window.__danpheUpdateDOM = updateDOM;
+        window.__danpheOnStateChange = function(fn) {
+          if (typeof fn !== 'function') return function(){};
+          stateListeners.push(fn);
+          return function() {
+            var idx = stateListeners.indexOf(fn);
+            if (idx >= 0) stateListeners.splice(idx, 1);
+          };
+        };
+        window.__danpheWriteSlot = function(regKey, val, slotId) {
+          var sKey = (slotId !== undefined && slotId !== null && slotId !== '') ? (String(regKey) + ':' + String(slotId)) : String(regKey);
+          state[sKey] = val;
+          if (slotId === undefined || slotId === null || slotId === '') state['bus:' + regKey] = val;
+          if (!_rxNodeMap) buildRxIndex();
+          var lk = sKey.toLowerCase();
+          var hits = _rxNodeMap[lk] || _rxNodeMap[String(regKey).toLowerCase()];
+          if (hits && hits.length && typeof val !== 'object' && lk !== 'nav' && lk !== 'route' && lk.indexOf('tab') === -1 && lk.indexOf('auth') === -1) {
+            hits.forEach(function(el) { if (document.contains(el)) applyScalarToEl(el, val); });
+            notifyStateListeners(sKey, val);
+            return;
+          }
+          notifyStateListeners(sKey, val);
+          updateDOM();
+        };
+        window.__danpheSetAuthCapabilities = function(info) {
+          var d = info || {};
+          if (d.role !== undefined) {
+            state['auth::role'] = String(d.role).toLowerCase();
+            state['auth.role'] = String(d.role).toUpperCase();
+            state['5'] = state['auth::role'];
+          }
+          var capsVal = d.caps !== undefined ? d.caps : d.modules;
+          if (capsVal !== undefined) {
+            var capArr = Array.isArray(capsVal) ? capsVal : String(capsVal).split(',').map(function(s){ return s.trim(); }).filter(Boolean);
+            state['auth::caps'] = capArr;
+            state['6'] = capArr.join(',');
+          }
+          if (d.tenant !== undefined || d.schoolId !== undefined || d.schoolCode !== undefined) {
+            var tid = String(d.tenant !== undefined ? d.tenant : (d.schoolId !== undefined ? d.schoolId : d.schoolCode));
+            state['auth::tenant'] = tid;
+            state['auth.schoolId'] = tid;
+            state['7'] = tid;
+          }
+          notifyStateListeners('auth', d);
+          updateDOM();
+        };
+        var defaultScreen = ${JSON.stringify(defaultScreen)};
+        var screenMap = ${JSON.stringify(clientScreenMap)};
+        var actionEndpoint = ${JSON.stringify(actionEndpoint)};
+        var sseEndpoint = ${JSON.stringify(sseEndpoint)};
+        var basePrefix = '';
+        try {
+          var _bpMatch = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname.match(/^(\\/t\\/[^\\/]+)/i) : null;
+          if (_bpMatch) basePrefix = _bpMatch[1];
+        } catch (e) {}
+        var authToken = '';
+        try {
+          authToken = new URLSearchParams(window.location.search).get('token') || '';
+          if (authToken && window.sessionStorage) window.sessionStorage.setItem('danphe_token', authToken);
+          else if (!authToken && window.sessionStorage) authToken = window.sessionStorage.getItem('danphe_token') || '';
+        } catch (e) {}
+
+        function postAction(act, val, vals) {
+          if (!actionEndpoint) return Promise.resolve(null);
+          var hdrs = { 'Content-Type': 'application/json' };
+          if (authToken) hdrs['x-danphe-token'] = authToken;
+          var bearer = window.danpheAuthToken || '';
+          try { if (!bearer && window.localStorage) bearer = window.localStorage.getItem('danphe_auth_token') || ''; } catch (e) {}
+          if (bearer) hdrs['Authorization'] = 'Bearer ' + bearer;
+          var body = { action: act, value: (val !== undefined && val !== null) ? String(val) : '' };
+          if (vals && typeof vals === 'object') body.values = vals;
+          try {
+            return fetch(actionEndpoint, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: hdrs,
+              body: JSON.stringify(body)
+            }).then(function(res) {
+              if (res && (res.status === 401 || res.status === 403 || res.status === 429)) {
+                return res.json().catch(function() { return {}; }).then(function(data) {
+                  var errMsg = (data && data.error) ? String(data.error) : ('HTTP ' + res.status);
+                  state.alert_msg = 'Security gate (' + res.status + '): ' + errMsg;
+                  if (res.status === 401) state['auth::status'] = 'कृपया पहिले login गर्नुहोस् (' + errMsg + ')।';
+                  updateDOM();
+                  return res;
+                });
+              }
+              return res;
+            }).catch(function() {});
+          } catch (e) {}
+        }
+
+        function collectInputValues(triggerEl) {
+          var out = {};
+          if (!triggerEl || typeof document === 'undefined') return out;
+          var scope = triggerEl.closest('form, [page], [data-page], main') || document;
+          scope.querySelectorAll('input, textarea, select').forEach(function(inp) {
+            if (!inp || inp.disabled) return;
+            var t = (inp.type || '').toLowerCase();
+            if (t === 'button' || t === 'submit' || t === 'reset') return;
+            if (t === 'radio' && !inp.checked) return;
+            var v = (t === 'checkbox') ? inp.checked : inp.value;
+            var k1 = inp.getAttribute('name');
+            var k2 = inp.getAttribute('data-state-key');
+            var k3 = inp.getAttribute('rx') || inp.getAttribute('data-rx');
+            if (k1) out[k1] = v;
+            if (k2) out[k2] = v;
+            if (k3) out[k3] = v;
+          });
+          return out;
+        }
 
         // 🧭 Universal HTML5 History & URL Path Synchronizer (Generic for any URL)
         if (typeof window !== 'undefined' && window.location) {
           var syncFromUrl = function() {
             var rawPath = (window.location.pathname || '').toLowerCase();
+            if (basePrefix && rawPath.indexOf(basePrefix.toLowerCase()) === 0) {
+              rawPath = rawPath.substring(basePrefix.length);
+            }
             while (rawPath.indexOf('/') === 0) rawPath = rawPath.substring(1);
             while (rawPath.lastIndexOf('/') === rawPath.length - 1 && rawPath.length > 0) rawPath = rawPath.substring(0, rawPath.length - 1);
             if (rawPath) {
               var segments = rawPath.split('/').filter(Boolean);
               if (segments[0]) {
-                state['nav'] = segments[0];
-                state['nav::current'] = segments[0];
+                var seg0 = screenMap[segments[0]] !== undefined ? segments[0] : defaultScreen;
+                state['nav'] = seg0;
+                state['nav::current'] = seg0;
+                if (screenMap[seg0] !== undefined) {
+                  state['10'] = screenMap[seg0];
+                  state['bus:10'] = screenMap[seg0];
+                }
               }
               if (segments[1]) {
                 state[segments[0]] = segments[1];
                 state[segments[0] + '::current'] = segments[1];
               }
             } else {
-              state['nav'] = 'home';
-              state['nav::current'] = 'home';
+              state['nav'] = defaultScreen;
+              state['nav::current'] = defaultScreen;
+              if (screenMap[defaultScreen] !== undefined) {
+                state['10'] = screenMap[defaultScreen];
+                state['bus:10'] = screenMap[defaultScreen];
+              }
             }
             if (window.location.search) {
               try {
@@ -789,13 +1071,15 @@ class DolphinWebEngine {
             state['0x' + r.toString(16).toLowerCase()] = v;
             state['bus:0x' + r.toString(16).toLowerCase()] = v;
             updateDOM();
-            try {
-              fetch('/action', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action: 'bus:write:' + r + ':' + v, value: v })
-              }).catch(function() {});
-            } catch (e) {}
+            if (actionEndpoint) {
+              try {
+                fetch(actionEndpoint, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ action: 'bus:write:' + r + ':' + v, value: v })
+                }).catch(function() {});
+              } catch (e) {}
+            }
           },
           read: function(reg) {
             var r = Number(reg) & 0xFFFF;
@@ -963,7 +1247,7 @@ class DolphinWebEngine {
           var stateElements = document.querySelectorAll('[data-state-key]');
           stateElements.forEach(function(el) {
             if (el.hasAttribute('collection') || el.hasAttribute('data-collection')) return;
-            if (el.hasAttribute('data-icon-family')) return;
+            if (el.hasAttribute('data-icon-family') || el.hasAttribute('data-panel-op')) return;
             var key = el.getAttribute('data-state-key');
             if (key && state[key] !== undefined) {
               var sVal = state[key];
@@ -979,7 +1263,7 @@ class DolphinWebEngine {
           // 2. Direct Register Bus Elements (Guarded against Objects & Collections)
           var busElements = document.querySelectorAll('[data-bus]');
           busElements.forEach(function(el) {
-            if (el.hasAttribute('collection') || el.hasAttribute('data-collection')) return;
+            if (el.hasAttribute('collection') || el.hasAttribute('data-collection') || el.hasAttribute('data-panel-op')) return;
             var busKey = el.getAttribute('data-bus');
             if (busKey) {
               var isNested = busKey.indexOf('.') >= 0;
@@ -1010,11 +1294,15 @@ class DolphinWebEngine {
           var rxElements = document.querySelectorAll('[data-rx], [rx]');
           rxElements.forEach(function(el) {
             if (el.hasAttribute('collection') || el.hasAttribute('data-collection')) return;
-            if (el.hasAttribute('data-icon-family')) return;
+            if (el.hasAttribute('data-icon-family') || el.hasAttribute('data-panel-op')) return;
+            if (el.hasAttribute('data-route-reg') || el.hasAttribute('page') || el.hasAttribute('data-page') || el.hasAttribute('when') || el.hasAttribute('show')) return;
             var rxVal = el.getAttribute('data-rx') || el.getAttribute('rx');
             if (rxVal) {
-              // 1. Direct state key check (e.g. 'counter::value', 'power_status', 'theme_label', 'alert_msg')
-              var val = state[rxVal] !== undefined ? state[rxVal] : (state['bus:' + rxVal] !== undefined ? state['bus:' + rxVal] : undefined);
+              var rxSlotAttr = el.getAttribute('data-slot') || el.getAttribute('slot');
+              // 1. Direct slot or state key check (e.g. 'reg:slot', 'auth.role', 'counter::value')
+              var val = (rxSlotAttr && state[rxVal + ':' + rxSlotAttr] !== undefined)
+                ? state[rxVal + ':' + rxSlotAttr]
+                : (state[rxVal] !== undefined ? state[rxVal] : (state['bus:' + rxVal] !== undefined ? state['bus:' + rxVal] : undefined));
 
               // 2. Numeric / Hex hardware fallback
               if (val === undefined && (!isNaN(Number(rxVal)) || rxVal.startsWith('0x') || rxVal.startsWith('0X'))) {
@@ -1031,6 +1319,16 @@ class DolphinWebEngine {
                   el.textContent = String(val);
                 }
               }
+            }
+          });
+          document.querySelectorAll('[data-panel-op][data-rx]').forEach(function(pel) {
+            var prx = pel.getAttribute('data-rx');
+            var pslot = pel.getAttribute('data-slot');
+            var pval = (pslot && pslot !== '0' && state[prx + ':' + pslot] !== undefined)
+              ? state[prx + ':' + pslot]
+              : state[prx];
+            if (prx && pval !== undefined && window.__danpheUpdatePanelWidget) {
+              window.__danpheUpdatePanelWidget(prx, pval, pslot && pslot !== '0' ? pslot : undefined);
             }
           });
 
@@ -1059,13 +1357,17 @@ class DolphinWebEngine {
             if (!listEl._titanTemplate) return;
 
             var newIds = items.map(function(it) { return it._id || it.code || it.id || ''; }).join(',');
+            var dataSig = '';
+            try { dataSig = JSON.stringify(items); } catch (_) { dataSig = newIds + ':' + items.length; }
             var currentRenderedIds = listEl.getAttribute('data-rendered-ids');
-            if (currentRenderedIds === newIds && listEl.children.length === items.length) {
+            var currentDataSig = listEl.getAttribute('data-rendered-sig');
+            if (currentRenderedIds === newIds && currentDataSig === dataSig && listEl.children.length === items.length) {
               return;
             }
 
             listEl.innerHTML = '';
             listEl.setAttribute('data-rendered-ids', newIds);
+            listEl.setAttribute('data-rendered-sig', dataSig);
             var isRooms = false;
             
             items.forEach(function(item) {
@@ -1121,8 +1423,22 @@ class DolphinWebEngine {
           });
 
           // 📑 Page Router & Role Viewport & Drawer
-          var activeNav = String(state['nav'] || state['nav::current'] || 'home').toLowerCase();
-          var pageMap = { 'home': '0', 'telemetry': '1', 'controls': '2', 'settings': '3', 'icons': '4', 'about': '5', 'contact': '6' };
+          var activeNav = String(state['nav'] || state['nav::current'] || defaultScreen).toLowerCase();
+          var pageMap = screenMap;
+
+          var setViewportVisible = function(el, show) {
+            if (show) {
+              el.style.removeProperty('display');
+            } else {
+              el.style.setProperty('display', 'none', 'important');
+            }
+          };
+
+          var applyRouteVisible = function(el, showRoute) {
+            el.setAttribute('data-route-hidden', showRoute ? '0' : '1');
+            var capHidden = el.getAttribute('data-cap-hidden') === '1';
+            setViewportVisible(el, showRoute && !capHidden);
+          };
 
           document.querySelectorAll('[data-page], [data-screen], [data-route-url], route, [page]').forEach(function(p) {
             var pTarget = (p.getAttribute('page') || p.getAttribute('data-page') || p.getAttribute('data-screen') || p.getAttribute('data-route-url') || p.getAttribute('url') || '').trim();
@@ -1131,7 +1447,7 @@ class DolphinWebEngine {
             // 1. Drawer Screen Handler
             if (pTarget.toLowerCase().includes('drawer')) {
               var isDrawerOpen = state.drawerOpen === true || state['drawer'] === 'open' || state['drawer:open'] === true;
-              p.style.display = isDrawerOpen ? 'block' : 'none';
+              applyRouteVisible(p, isDrawerOpen);
               return;
             }
 
@@ -1141,7 +1457,7 @@ class DolphinWebEngine {
               var reg = parts[0];
               var expectedVal = parts[1];
               var actualVal = String(state[reg] !== undefined ? state[reg] : (state['bus:' + reg] !== undefined ? state['bus:' + reg] : '0'));
-              p.style.display = (actualVal === expectedVal) ? 'block' : 'none';
+              applyRouteVisible(p, actualVal === expectedVal);
               return;
             }
 
@@ -1151,17 +1467,82 @@ class DolphinWebEngine {
               var ns = nParts[0].trim().toLowerCase();
               var slot = nParts[1].trim().toLowerCase();
               var curSlot = String(state[ns] !== undefined ? state[ns] : (state[ns + '::current'] || (ns === 'nav' ? activeNav : ''))).toLowerCase();
-              p.style.display = (curSlot === slot) ? 'block' : 'none';
+              applyRouteVisible(p, curSlot === slot);
               return;
             }
 
-            // 4. Simple Route or Index match (page="home", page="settings", page="0", page="3")
-            var cleanTarget = pTarget.toLowerCase();
-            var isMatch = (cleanTarget === activeNav || 
-                           cleanTarget === pageMap[activeNav] ||
-                           (pageMap[cleanTarget] !== undefined && pageMap[cleanTarget] === pageMap[activeNav]));
-            p.style.display = isMatch ? 'block' : 'none';
+            // 4. Simple, Comma-Separated, or Negated (!login) Route Match
+            var routeReg = p.getAttribute('data-route-reg');
+            var regStateVal = routeReg ? String(state[routeReg] !== undefined ? state[routeReg] : (state['bus:' + routeReg] !== undefined ? state['bus:' + routeReg] : '0')) : null;
+            var checkSingleMatch = function(tok) {
+              var cleanTarget = tok.trim().toLowerCase();
+              if (!cleanTarget) return false;
+              return routeReg
+                ? (cleanTarget === regStateVal.toLowerCase())
+                : ((state['10'] !== undefined && cleanTarget === String(state['10']).toLowerCase()) ||
+                   cleanTarget === activeNav ||
+                   cleanTarget === pageMap[activeNav] ||
+                   (pageMap[cleanTarget] !== undefined && pageMap[cleanTarget] === pageMap[activeNav]));
+            };
+            var isNegated = pTarget.charAt(0) === '!';
+            var tokenStr = isNegated ? pTarget.substring(1) : pTarget;
+            var tokenList = tokenStr.split(',');
+            var anyMatched = tokenList.some(checkSingleMatch);
+            applyRouteVisible(p, isNegated ? !anyMatched : anyMatched);
           });
+
+          // 🛡️ Universal Capability & Role Slot Modulator ([data-can], [data-mod], [data-roles])
+          var activeRole = String(state['auth::role'] || state['auth.role'] || state['5'] || '').trim().toLowerCase();
+          var rawCaps = state['auth::caps'] !== undefined ? state['auth::caps'] : (state['auth::modules'] !== undefined ? state['auth::modules'] : state['6']);
+          if (activeRole || rawCaps !== undefined) {
+            var capList = Array.isArray(rawCaps)
+              ? rawCaps.map(function(x){ return String(x).trim().toLowerCase(); }).filter(Boolean)
+              : String(rawCaps || '').split(',').map(function(x){ return x.trim().toLowerCase(); }).filter(Boolean);
+            var hasWildcardCap = capList.indexOf('*') >= 0;
+            document.querySelectorAll('[data-can], [data-mod], [data-roles]').forEach(function(el) {
+              var ok = true;
+              var reqCan = (el.getAttribute('data-can') || el.getAttribute('data-mod') || '').trim();
+              if (reqCan && rawCaps !== undefined) {
+                var reqList = reqCan.split(',').map(function(x){ return x.trim().toLowerCase(); }).filter(Boolean);
+                ok = hasWildcardCap || reqList.some(function(c){ return capList.indexOf(c) >= 0; });
+              }
+              var reqRoles = (el.getAttribute('data-roles') || '').trim();
+              if (ok && reqRoles && activeRole) {
+                var tokens = reqRoles.split(',').map(function(x){ return x.trim().toLowerCase(); }).filter(Boolean);
+                var denies = tokens.filter(function(t){ return t.indexOf('!') === 0; }).map(function(t){ return t.slice(1); });
+                var allows = tokens.filter(function(t){ return t.indexOf('!') !== 0; });
+                if (denies.indexOf(activeRole) >= 0) ok = false;
+                else if (allows.length > 0 && allows.indexOf('*') === -1 && allows.indexOf(activeRole) === -1) ok = false;
+              }
+              el.setAttribute('data-cap-hidden', ok ? '0' : '1');
+              setViewportVisible(el, ok && el.getAttribute('data-route-hidden') !== '1');
+            });
+            document.querySelectorAll('.tabbar, [data-tabbar]').forEach(function(bar) {
+              var container = bar.parentElement;
+              if (!container || container.getAttribute('data-route-hidden') === '1' || container.getAttribute('data-cap-hidden') === '1') return;
+              var btns = Array.prototype.slice.call(bar.querySelectorAll('button[data-tx]'));
+              var visibleBtns = btns.filter(function(b){ return b.getAttribute('data-cap-hidden') !== '1'; });
+              if (!visibleBtns.length) return;
+              var hasVisibleActive = visibleBtns.some(function(b) {
+                var bTx = b.getAttribute('data-tx'), bVal = String(b.getAttribute('data-tx-val') || b.getAttribute('tx-value') || '').toLowerCase();
+                var cur = String(state[bTx] !== undefined ? state[bTx] : (state['bus:' + bTx] || '')).toLowerCase();
+                return bVal && cur === bVal;
+              });
+              if (!hasVisibleActive) {
+                var fb = visibleBtns[0], fbTx = fb.getAttribute('data-tx'), fbVal = fb.getAttribute('data-tx-val') || fb.getAttribute('tx-value') || '';
+                if (fbTx && fbVal && String(state[fbTx]) !== String(fbVal)) {
+                  state[fbTx] = fbVal;
+                  state['bus:' + fbTx] = fbVal;
+                  document.querySelectorAll('[data-route-reg="' + fbTx + '"][page], [data-route-reg="' + fbTx + '"][data-page]').forEach(function(vp) {
+                    var vpVal = String(vp.getAttribute('page') || vp.getAttribute('data-page') || '').toLowerCase();
+                    var isOk = vpVal === String(fbVal).toLowerCase();
+                    vp.setAttribute('data-route-hidden', isOk ? '0' : '1');
+                    setViewportVisible(vp, isOk && vp.getAttribute('data-cap-hidden') !== '1');
+                  });
+                }
+              }
+            });
+          }
 
           // 🎨 Dynamic Himalayan Theme Background Synchronizer (bg-everest, bg-danphe, bg-laligurans, etc.)
           var activeTheme = String(state['theme::current'] || state['theme'] || localStorage.getItem('danphe_theme') || 'everest').toLowerCase();
@@ -1177,16 +1558,39 @@ class DolphinWebEngine {
           }
           var appCont = document.getElementById('app-root-container');
           if (appCont && !appCont.classList.contains('bg-' + activeTheme)) {
-            appCont.className = 'min-h-screen w-full flex flex-col font-sans ' + expectedBodyClass;
+            // APPEND the theme class only. Overwriting className used to wipe the app's
+            // own layout classes (flex/grid/min-h-screen ...), which broke desktop layouts.
+            var stale = Array.prototype.slice.call(appCont.classList).filter(function (c) {
+              return c.indexOf('bg-') === 0 || c === 'theme-light';
+            });
+            stale.forEach(function (c) { appCont.classList.remove(c); });
+            expectedBodyClass.split(' ').forEach(function (c) {
+              if (c) appCont.classList.add(c);
+            });
+            // Layout defaults stay additive: never replace the app's own classes.
+            appCont.classList.add('min-h-screen', 'w-full');
           }
 
-          // 🔘 Universal Button Active State Highlighting (Generic for any tx="namespace::slot")
+          // 🔤 Font Awesome on demand — engine renders unknown icon names as fa-solid classes.
+          // Inject the stylesheet only when such a fallback element actually exists, so apps that
+          // use only built-in inline-SVG icons make zero third-party requests.
+          if (!document.getElementById('danphe-fa-css') && document.querySelector('.fa-solid, .fa-regular, .fa-brands')) {
+            var faCss = document.createElement('link');
+            faCss.id = 'danphe-fa-css';
+            faCss.rel = 'stylesheet';
+            faCss.href = '/assets/fontawesome/css/all.min.css';
+            document.head.appendChild(faCss);
+          }
+
+          // 🔘 Universal Button Active State Highlighting (nav::, tab::, [data-tab], or sub-page namespaces)
           document.querySelectorAll('[data-tab], [tx*="::"], [action*="::"]').forEach(function(btn) {
             var rawAct = (btn.getAttribute('tx') || btn.getAttribute('data-tab') || btn.getAttribute('action') || '').trim();
             if (rawAct.indexOf('::') !== -1) {
               var bParts = rawAct.split('::');
               var bNs = bParts[0].trim().toLowerCase();
               var bSlot = bParts[1].trim().toLowerCase();
+              var isTabNamespace = btn.hasAttribute('data-tab') || bNs === 'nav' || bNs === 'tab' || !!document.querySelector('[page^="' + bNs + '::"], [data-page^="' + bNs + '::"]');
+              if (!isTabNamespace) return;
               var curActive = String(state[bNs] !== undefined ? state[bNs] : (state[bNs + '::current'] || (bNs === 'nav' ? activeNav : ''))).toLowerCase();
               var isBtnActive = (bSlot === curActive);
               btn.classList.toggle('active', isBtnActive);
@@ -1200,17 +1604,29 @@ class DolphinWebEngine {
             }
           });
 
-          // ⚡ Dynamic Sub-Tab Active Highlight for Register 11 (ADMIN_SUB_TAB)
-          var curSubTab = String(state['11'] !== undefined ? state['11'] : (state['bus:11'] !== undefined ? state['bus:11'] : '0'));
-          document.querySelectorAll('[data-tx="11"]').forEach(function(btn) {
-            var btnVal = btn.getAttribute('data-tx-val') || btn.getAttribute('tx-value');
-            if (btnVal !== null && String(btnVal) === curSubTab) {
-              btn.classList.add('bg-indigo-600', 'text-white', 'shadow-lg');
-              btn.classList.remove('bg-slate-900', 'text-slate-300');
-            } else if (btnVal !== null) {
-              btn.classList.remove('bg-indigo-600', 'text-white', 'shadow-lg');
-              btn.classList.add('bg-slate-900');
-            }
+          // ⚡ Dynamic Route & Sub-Tab Active Highlighting across ALL route registers (plus legacy reg 11)
+          var routeRegs = { '11': true };
+          document.querySelectorAll('[data-route-reg]').forEach(function(p) {
+            var rr = p.getAttribute('data-route-reg');
+            if (rr) routeRegs[rr] = true;
+          });
+          Object.keys(routeRegs).forEach(function(rReg) {
+            var curSubTab = String(state[rReg] !== undefined ? state[rReg] : (state['bus:' + rReg] !== undefined ? state['bus:' + rReg] : '0'));
+            document.querySelectorAll('[data-tx="' + rReg + '"]').forEach(function(btn) {
+              var btnVal = btn.getAttribute('data-tx-val') || btn.getAttribute('tx-value');
+              if (btnVal === null) return;
+              var isBtnMatch = String(btnVal) === curSubTab;
+              btn.classList.toggle('active', isBtnMatch);
+              if (rReg === '11' || btn.classList.contains('bg-slate-900') || btn.classList.contains('bg-indigo-600')) {
+                if (isBtnMatch) {
+                  btn.classList.add('bg-indigo-600', 'text-white', 'shadow-lg');
+                  btn.classList.remove('bg-slate-900', 'text-slate-300');
+                } else {
+                  btn.classList.remove('bg-indigo-600', 'text-white', 'shadow-lg');
+                  btn.classList.add('bg-slate-900');
+                }
+              }
+            });
           });
 
           var imgElements = document.querySelectorAll('[data-state-img]');
@@ -1309,39 +1725,68 @@ class DolphinWebEngine {
             clickedCard.classList.toggle('flipped');
           }
           var targetTrigger = e.target.closest('[data-target], [target]');
+          if (targetTrigger && targetTrigger.tagName === 'FORM') targetTrigger = null;
           if (targetTrigger) {
             var tVal = (targetTrigger.getAttribute('data-target') || targetTrigger.getAttribute('target') || '').toLowerCase().trim();
-            if (tVal === 'flip' || tVal === 'save' || tVal === 'update' || tVal === 'delete' || tVal === 'add') {
+            if (['flip', 'save', 'update', 'delete', 'add', 'swap', 'morph', 'filter', 'search', 'paginate', 'print', 'ack', 'batch'].indexOf(tVal) >= 0) {
+              var _bearer = window.danpheAuthToken || '';
+              try { if (!_bearer && window.localStorage) _bearer = window.localStorage.getItem('danphe_auth_token') || ''; } catch(_) {}
+              var _hdrs = { 'Content-Type': 'application/json' };
+              if (_bearer) _hdrs['Authorization'] = 'Bearer ' + _bearer;
+
+              if (tVal === 'swap' || tVal === 'morph' || tVal === 'filter' || tVal === 'search' || tVal === 'paginate' || tVal === 'print' || tVal === 'ack' || tVal === 'batch') {
+                if (tVal !== 'filter' && tVal !== 'search') { e.preventDefault(); e.stopPropagation(); }
+                var sNs = targetTrigger.getAttribute('data-swap-ns') || targetTrigger.getAttribute('data-tx') || '';
+                var sVal = targetTrigger.getAttribute('data-swap-val') || targetTrigger.getAttribute('data-tx-val') || targetTrigger.getAttribute('data-val') || '';
+                if (sNs && sVal !== '') {
+                  state[sNs] = sVal; state['bus:' + sNs] = sVal;
+                  notifyStateListeners(sNs, sVal); updateDOM();
+                }
+                try { targetTrigger.dispatchEvent(new CustomEvent('danphe:target-action', { bubbles: true, detail: { target: tVal, ns: sNs, val: sVal, id: targetTrigger.getAttribute('data-id') || '' } })); } catch(_) {}
+                return;
+              }
               if (tVal === 'add') {
                 e.preventDefault();
                 e.stopPropagation();
-                var addCol = targetTrigger.getAttribute('data-col') || targetTrigger.getAttribute('data-collection') || targetTrigger.getAttribute('collection') || '';
-                if (!addCol) {
-                  var hostEl = targetTrigger.closest('[collection], [data-collection]');
-                  if (hostEl) addCol = hostEl.getAttribute('collection') || hostEl.getAttribute('data-collection') || '';
+                var addEntity = targetTrigger.getAttribute('data-entity') || targetTrigger.getAttribute('entity') || '';
+                var addCol = addEntity || targetTrigger.getAttribute('data-col') || targetTrigger.getAttribute('data-collection') || targetTrigger.getAttribute('collection') || '';
+                var hostBox = targetTrigger.closest('[data-entity], [entity], [collection], [data-collection]');
+                if (!addCol && hostBox) {
+                  addEntity = hostBox.getAttribute('data-entity') || hostBox.getAttribute('entity') || '';
+                  addCol = addEntity || hostBox.getAttribute('collection') || hostBox.getAttribute('data-collection') || '';
                 }
                 addCol = addCol || 'menu';
                 try {
-                  var hostBox = targetTrigger.closest('[collection], [data-collection]');
-                  fetch('/action', {
+                  var addUrl = targetTrigger.getAttribute('data-api') || '';
+                  if (!addUrl && (addEntity || targetTrigger.hasAttribute('data-siso')) && typeof window.__danpheSisoEntityMutation === 'function') {
+                    var initVals = collectInputValues(targetTrigger);
+                    window.__danpheSisoEntityMutation('PUT', addCol, '', initVals, hostBox || targetTrigger).then(function(resData) {
+                      try { targetTrigger.dispatchEvent(new CustomEvent('danphe:flip-saved', { bubbles: true, detail: { target: 'add', col: addCol, response: resData } })); } catch(_) {}
+                    });
+                    return;
+                  }
+                  var finalAddUrl = addUrl || '/action';
+                  fetch((finalAddUrl.indexOf('/api/') === 0 ? basePrefix + finalAddUrl : finalAddUrl), {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: _hdrs,
                     body: JSON.stringify({ action: 'target:add:' + addCol + ':', value: '', values: {} })
-                  }).then(function() {
+                  }).then(function(r){ return r.json().catch(function(){ return {}; }); }).then(function(resData) {
+                    try { targetTrigger.dispatchEvent(new CustomEvent('danphe:flip-saved', { bubbles: true, detail: { target: 'add', col: addCol, response: resData } })); } catch(_) {}
                     setTimeout(function() {
                       try {
                         var box = hostBox && document.contains(hostBox) ? hostBox : document.querySelector('[collection="' + addCol + '"], [data-collection="' + addCol + '"]');
                         if (box && box.lastElementChild) box.lastElementChild.classList.add('flipped');
                       } catch(e3) {}
-                    }, 700);
+                    }, 350);
                   }).catch(function() {});
                 } catch(e2) {}
                 return;
               }
-              var card = targetTrigger.closest('.titan-flipcard, flip-card, [class*="flip-card"]');
+              var card = targetTrigger.closest('.titan-flipcard, flip-card, [class*="flip-card"], tr[data-entity]') || (targetTrigger.parentElement ? targetTrigger.parentElement.closest('[data-entity][data-id]') : null);
               if (card) {
-                var col = card.getAttribute('data-col') || (card.parentElement && (card.parentElement.getAttribute('collection') || card.parentElement.getAttribute('data-collection'))) || 'menu';
-                var docId = card.getAttribute('data-id') || '';
+                var cardEntity = targetTrigger.getAttribute('data-entity') || card.getAttribute('data-entity') || card.getAttribute('entity') || '';
+                var col = cardEntity || card.getAttribute('data-col') || (card.parentElement && (card.parentElement.getAttribute('data-entity') || card.parentElement.getAttribute('collection') || card.parentElement.getAttribute('data-collection'))) || 'menu';
+                var docId = targetTrigger.getAttribute('data-id') || card.getAttribute('data-id') || '';
 
                 if (tVal === 'flip') {
                   e.preventDefault();
@@ -1353,16 +1798,19 @@ class DolphinWebEngine {
                 if (tVal === 'save' || tVal === 'update') {
                   e.preventDefault();
                   e.stopPropagation();
-                  var inputs = card.querySelectorAll('[data-target*="mirror"] input, [data-target*="editable"] input, [target*="mirror"] input, [target*="editable"] input');
-                  var formValues = {};
+                  var inputs = card.querySelectorAll('input, select, textarea');
+                  var formValues = {}, namedValues = {};
                   inputs.forEach(function(inp) {
-                    var sId = inp.getAttribute('slot') || inp.getAttribute('data-slot') || inp.getAttribute('name');
-                    if (sId) formValues['slot_' + sId] = inp.value;
+                    var sId = inp.getAttribute('slot') || inp.getAttribute('data-slot');
+                    var fName = inp.getAttribute('name');
+                    var fVal = inp.type === 'checkbox' ? !!inp.checked : inp.value;
+                    if (sId) formValues['slot_' + sId] = fVal;
+                    if (fName) namedValues[fName] = fVal;
                   });
-                  // Mirror refresh: front display instantly reflects saved values (hydration skips same-id re-render)
                   card.querySelectorAll('[data-mirror-for]').forEach(function(mEl) {
                     var mk = mEl.getAttribute('data-mirror-for');
                     if (mk && formValues['slot_' + mk] !== undefined) mEl.textContent = formValues['slot_' + mk];
+                    else if (mk && namedValues[mk] !== undefined) mEl.textContent = namedValues[mk];
                   });
                   card.querySelectorAll('[slot], [data-slot]').forEach(function(sEl) {
                     var sTag = sEl.tagName;
@@ -1371,36 +1819,64 @@ class DolphinWebEngine {
                     if (sid && formValues['slot_' + sid] !== undefined) sEl.textContent = formValues['slot_' + sid];
                   });
                   card.classList.remove('flipped');
-                  try {
-                    fetch('/action', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ action: 'target:save:' + col + ':' + docId, value: docId, values: formValues })
-                    }).catch(function() {});
-                  } catch(e) {}
+                  var apiTpl = targetTrigger.getAttribute('data-api') || card.getAttribute('data-api') || (card.parentElement && card.parentElement.getAttribute('data-save-api')) || '';
+                  if (apiTpl) {
+                    var restUrl = basePrefix + apiTpl.replace(/\{id\}/g, encodeURIComponent(docId));
+                    var restMethod = (targetTrigger.getAttribute('data-method') || card.getAttribute('data-method') || (docId ? 'PUT' : 'POST')).toUpperCase();
+                    var _siso = window.__danpheSiso;
+                    var saveHdrs = Object.assign({}, _hdrs, _siso ? { 'Content-Type': 'text/x-siso; charset=utf-8', 'Accept': 'text/x-siso, application/json, */*', 'X-Danphe-Wire': 'siso' } : {});
+                    var savePayload = Object.keys(namedValues).length ? namedValues : formValues;
+                    fetch(restUrl, { method: restMethod, headers: saveHdrs, body: _siso ? _siso.encode(savePayload) : JSON.stringify(savePayload) })
+                      .then(function(r){ return r.text().then(function(t){ return (_siso && _siso.isWire(t)) ? _siso.decode(t) : (t ? JSON.parse(t) : { ok: r.ok }); }).catch(function(){ return { ok: r.ok }; }); })
+                      .then(function(resData){ try { card.dispatchEvent(new CustomEvent('danphe:flip-saved', { bubbles: true, detail: { target: tVal, col: col, id: docId, payload: namedValues, response: resData } })); } catch(_) {} })
+                      .catch(function(){});
+                  } else if ((cardEntity || card.hasAttribute('data-siso')) && typeof window.__danpheSisoEntityMutation === 'function') {
+                    var sisoSavePayload = Object.keys(namedValues).length ? namedValues : formValues;
+                    window.__danpheSisoEntityMutation(docId ? 'PATCH' : 'PUT', col, docId, sisoSavePayload, card)
+                      .then(function(resData){ try { card.dispatchEvent(new CustomEvent('danphe:flip-saved', { bubbles: true, detail: { target: tVal, col: col, id: docId, payload: namedValues, response: resData } })); } catch(_) {} });
+                  } else {
+                    try {
+                      fetch('/action', {
+                        method: 'POST',
+                        headers: _hdrs,
+                        body: JSON.stringify({ action: 'target:save:' + col + ':' + docId, value: docId, values: Object.assign({}, formValues, namedValues) })
+                      }).catch(function() {});
+                    } catch(e) {}
+                  }
                   return;
                 }
 
                 if (tVal === 'delete') {
                   e.preventDefault();
                   e.stopPropagation();
-                  if (confirm('Delete this item?')) {
+                  var skipConfirm = targetTrigger.hasAttribute('data-no-confirm');
+                  if (skipConfirm || confirm('Delete this item?')) {
                     var removed = false;
                     var doRemove = function() {
                       if (removed) return;
                       removed = true;
-                      card.style.transition = 'all 0.3s ease';
+                      card.style.transition = 'all 0.25s ease';
                       card.style.opacity = '0';
-                      card.style.transform = 'scale(0.9)';
-                      setTimeout(function() { card.remove(); }, 300);
+                      card.style.transform = 'scale(0.95)';
+                      setTimeout(function() { card.remove(); }, 250);
                     };
-                    try {
-                      fetch('/action', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ action: 'target:delete:' + col + ':' + docId, value: docId })
-                      }).then(doRemove).catch(doRemove);
-                    } catch(e) { doRemove(); }
+                    var delTpl = targetTrigger.getAttribute('data-api') || card.getAttribute('data-del-api') || '';
+                    if (delTpl) {
+                      fetch(basePrefix + delTpl.replace(/\{id\}/g, encodeURIComponent(docId)), { method: 'DELETE', headers: _hdrs })
+                        .then(function(r){ doRemove(); try { document.dispatchEvent(new CustomEvent('danphe:flip-saved', { detail: { target: 'delete', col: col, id: docId, ok: r.ok } })); } catch(_) {} })
+                        .catch(doRemove);
+                    } else if ((cardEntity || card.hasAttribute('data-siso')) && typeof window.__danpheSisoEntityMutation === 'function') {
+                      window.__danpheSisoEntityMutation('DEL', col, docId, {}, card)
+                        .then(function(r){ doRemove(); try { document.dispatchEvent(new CustomEvent('danphe:flip-saved', { detail: { target: 'delete', col: col, id: docId, ok: !!(r && r.ok) } })); } catch(_) {} });
+                    } else {
+                      try {
+                        fetch('/action', {
+                          method: 'POST',
+                          headers: _hdrs,
+                          body: JSON.stringify({ action: 'target:delete:' + col + ':' + docId, value: docId })
+                        }).then(doRemove).catch(doRemove);
+                      } catch(e) { doRemove(); }
+                    }
                     setTimeout(doRemove, 1200);
                   }
                   return;
@@ -1409,11 +1885,30 @@ class DolphinWebEngine {
             }
           }
 
-          var btn = e.target.closest('[data-action], [action]');
+          var btn = e.target.closest('[data-action]:not(form), [action]:not(form), button[data-tx], a[data-tx], [role="button"][data-tx]');
           if (!btn) return;
+          var dualMeta = btn.getAttribute('data-tx-meta');
+          if (dualMeta) {
+            dualMeta.split(';').forEach(function(pair) {
+              var eq = pair.indexOf('=');
+              if (eq > 0) {
+                var mk = pair.slice(0, eq).trim(), mv = pair.slice(eq + 1).trim();
+                state[mk] = mv; state['bus:' + mk] = mv;
+                notifyStateListeners(mk, mv);
+              }
+            });
+          }
           var fullAction = btn.getAttribute('data-action') || btn.getAttribute('action');
+          if (!fullAction && btn.hasAttribute('data-tx')) {
+            var dTx = btn.getAttribute('data-tx');
+            var dTxVal = btn.getAttribute('data-tx-val') || btn.getAttribute('tx-value');
+            fullAction = (dTxVal !== null && dTxVal !== undefined) ? ('bus:write:' + dTx + ':' + dTxVal) : ('bus:' + dTx);
+          }
           if (!fullAction) return;
           e.preventDefault();
+          var triggerTxVal = btn.getAttribute('data-tx-val');
+          if (triggerTxVal === null) triggerTxVal = btn.getAttribute('tx-value');
+          var triggerValues = collectInputValues(btn);
 
           function executeSingleAction(action) {
             if (!action) return;
@@ -1458,7 +1953,6 @@ class DolphinWebEngine {
                 ? actionStr.split('::').slice(1).join('::').trim()
                 : actionStr.split(':').slice(1).join(':').trim();
               if (screenName) {
-                var screenMap = { 'home': '0', 'telemetry': '1', 'controls': '2', 'settings': '3', 'icons': '4', 'about': '5', 'contact': '6' };
                 var routeVal = screenMap[screenName.toLowerCase()] !== undefined ? screenMap[screenName.toLowerCase()] : screenName;
                 state['10'] = routeVal;
                 state['bus:10'] = routeVal;
@@ -1470,49 +1964,37 @@ class DolphinWebEngine {
 
                 // 🌐 Two-Way HTML5 History URL Path Sync (/settings, /about, /home)
                 if (typeof window !== 'undefined' && window.history && window.history.pushState) {
-                  var targetUrl = screenName.toLowerCase() === 'home' ? '/' : '/' + screenName.toLowerCase();
+                  var targetUrl = basePrefix + (screenName.toLowerCase() === 'home' ? '/' : '/' + screenName.toLowerCase());
                   if (window.location.pathname !== targetUrl) {
                     window.history.pushState(null, '', targetUrl);
                   }
                 }
 
                 updateDOM();
-                try {
-                  fetch('/action', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action: actionStr, value: '' })
-                  }).catch(function() {});
-                } catch(e) {}
+                postAction(actionStr, triggerTxVal);
                 return;
               }
             }
 
-            // 2b. Universal Nested Namespace Slot Selector (Generic for ANY namespace::slot)
+            // 2b. Universal Nested Namespace Slot Selector (only mutate URL when a nested page viewport exists)
             if (actionStr.indexOf('::') !== -1 && !actionStr.includes('inc') && !actionStr.includes('dec') && !actionStr.includes('reset') && !actionStr.includes('save') && !actionStr.includes('toggle')) {
               var nParts = actionStr.split('::');
               var pName = nParts[0].trim().toLowerCase();
               var subName = nParts[1].trim().toLowerCase();
               if (pName && subName) {
-                state[pName] = subName;
-                state[pName + '::current'] = subName;
-
-                // Push Generic Nested Browser URL (/parent/sub)
-                if (typeof window !== 'undefined' && window.history && window.history.pushState) {
-                  var nestedUrl = '/' + pName + '/' + subName;
-                  if (window.location.pathname !== nestedUrl) {
-                    window.history.pushState(null, '', nestedUrl);
+                var isRouteSlot = !!document.querySelector('[page="' + pName + '::' + subName + '"], [data-page="' + pName + '::' + subName + '"]');
+                if (isRouteSlot || pName === 'theme') {
+                  state[pName] = subName;
+                  state[pName + '::current'] = subName;
+                  if (isRouteSlot && typeof window !== 'undefined' && window.history && window.history.pushState) {
+                    var nestedUrl = basePrefix + '/' + pName + '/' + subName;
+                    if (window.location.pathname !== nestedUrl) {
+                      window.history.pushState(null, '', nestedUrl);
+                    }
                   }
+                  updateDOM();
                 }
-
-                updateDOM();
-                try {
-                  fetch('/action', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ action: actionStr, value: '' })
-                  }).catch(function() {});
-                } catch(e) {}
+                postAction(actionStr, triggerTxVal, triggerValues);
                 return;
               }
             }
@@ -1551,12 +2033,35 @@ class DolphinWebEngine {
               updateDOM();
             }
 
-            // 6. Direct Hardware Bus Actions (legacy support)
+            // 1c. Native Drawer Toggle Actions (drawer:open / drawer:close / drawer:toggle / aside:toggle)
+            if (lowerAct === 'drawer:toggle' || lowerAct === 'aside:toggle') {
+              state.drawerOpen = !state.drawerOpen;
+              state['drawer'] = state.drawerOpen ? 'open' : 'closed';
+              updateDOM();
+              return;
+            }
+            if (lowerAct === 'drawer:open' || lowerAct === 'aside:open') {
+              state.drawerOpen = true;
+              state['drawer'] = 'open';
+              updateDOM();
+              return;
+            }
+            if (lowerAct === 'drawer:close' || lowerAct === 'aside:close') {
+              state.drawerOpen = false;
+              state['drawer'] = 'closed';
+              updateDOM();
+              return;
+            }
+
+            // 6. Direct Hardware Bus Actions (supports bus:write:<reg>:<val>, bus:<reg>:<val>, bus:<reg>)
             if (lowerAct.startsWith('bus:') || !isNaN(Number(actionStr))) {
               var parts = lowerAct.startsWith('bus:') ? actionStr.split(':') : ['bus', actionStr];
-              var regStr = parts[1] || '';
+              var isWrite = parts[1] && parts[1].toLowerCase() === 'write';
+              var regStr = isWrite ? (parts[2] || '') : (parts[1] || '');
+              var explicitValStr = isWrite ? parts[3] : parts[2];
               var reg = (regStr.startsWith('0x') || regStr.startsWith('0X')) ? parseInt(regStr, 16) : parseInt(regStr, 10);
               if (!isNaN(reg)) {
+                var targetVal = explicitValStr !== undefined ? explicitValStr : triggerTxVal;
                 if (reg === 513 || reg === 0x0201) {
                   var cur = parseInt(state['counter::value'] || state['512'] || 0, 10);
                   var next = cur + 1;
@@ -1570,22 +2075,39 @@ class DolphinWebEngine {
                 } else if (reg === 515 || reg === 0x0203) {
                   state['counter::value'] = 0;
                   state['512'] = 0;
+                } else if (targetVal !== null && targetVal !== undefined && targetVal !== '') {
+                  var numTarget = !isNaN(Number(targetVal)) ? Number(targetVal) : targetVal;
+                  state[reg] = numTarget;
+                  state['bus:' + reg] = numTarget;
+                  if (reg === 10) {
+                    var matchedScreen = Object.keys(screenMap).find(function(k) { return String(screenMap[k]) === String(numTarget); });
+                    if (matchedScreen) {
+                      state['nav'] = matchedScreen;
+                      state['nav::current'] = matchedScreen;
+                      state['currentScreen'] = matchedScreen;
+                      state.activeNav = matchedScreen;
+                    } else {
+                      state['nav'] = String(numTarget);
+                      state['nav::current'] = String(numTarget);
+                    }
+                    if (typeof window !== 'undefined' && window.history && window.history.pushState) {
+                      var urlPart = basePrefix + (matchedScreen ? (matchedScreen === 'home' ? '/' : '/' + matchedScreen) : ('/' + String(numTarget)));
+                      if (window.location.pathname !== urlPart) window.history.pushState(null, '', urlPart);
+                    }
+                  }
                 } else {
                   var cur = state[reg] !== undefined ? state[reg] : 0;
                   state[reg] = cur == 0 ? 1 : 0;
                 }
+                notifyStateListeners(String(reg), state[reg]);
                 updateDOM();
+                postAction(actionStr, targetVal !== undefined ? targetVal : triggerTxVal, triggerValues);
+                return;
               }
             }
 
             // Universal Action Forwarder to Backend Server (app.logic.js)
-            try {
-              fetch('/action', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action: actionStr, value: '' })
-              }).catch(function() {});
-            } catch (e) {}
+            postAction(actionStr, triggerTxVal, triggerValues);
           }
 
           executeSingleAction(fullAction);
@@ -1597,20 +2119,22 @@ class DolphinWebEngine {
           if (!el) return;
           var act = el.getAttribute('data-action') || el.getAttribute('action');
           if (act) {
-            try {
-              fetch('/action', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action: act, value: el.value })
-              }).catch(function() {});
-            } catch(e) {}
+            postAction(act, el.value);
           }
         });
 
         // ⚡ Live SSE Reactive Subscriber (Real-Time Zero-Reload Register & State Updates)
-        if (typeof EventSource !== 'undefined') {
+        if (sseEndpoint && typeof EventSource !== 'undefined') {
           try {
-            var sse = new EventSource('/sse');
+            var sse = new EventSource(sseEndpoint);
+            sse.onopen = function() {
+              state['conn::status'] = 'LIVE';
+              updateDOM();
+            };
+            sse.onerror = function() {
+              state['conn::status'] = 'RECONNECTING';
+              updateDOM();
+            };
             sse.onmessage = function(ev) {
               try {
                 var msg = JSON.parse(ev.data);
@@ -1629,25 +2153,49 @@ class DolphinWebEngine {
                     state['bus:0x' + reg.toString(16).toLowerCase()] = val;
                   }
                   updateDOM();
+                  notifyStateListeners(reg, val);
+                  if (window.__danpheUpdatePanelWidget) window.__danpheUpdatePanelWidget(reg, val);
                 } else if (msg.type === 'patch') {
                   var key = msg.key;
                   var val = msg.value;
                   state[key] = val;
                   state['bus:' + key] = val;
+                  if (key === 'nav::current' || key === 'nav') {
+                    var navStr = String(val || '').toLowerCase();
+                    if (navStr) {
+                      state['nav'] = navStr;
+                      state['nav::current'] = navStr;
+                      if (screenMap[navStr] !== undefined) {
+                        state['10'] = screenMap[navStr];
+                        state['bus:10'] = screenMap[navStr];
+                      }
+                      if (typeof window !== 'undefined' && window.history && window.history.pushState) {
+                        var nextUrl = basePrefix + (navStr === 'home' ? '/' : '/' + navStr);
+                        if (window.location.pathname !== nextUrl) {
+                          window.history.pushState(null, '', nextUrl);
+                        }
+                      }
+                    }
+                  }
                   updateDOM();
+                  notifyStateListeners(key, val);
+                  if (window.__danpheUpdatePanelWidget) window.__danpheUpdatePanelWidget(key, val);
                 } else if (msg.type === 'slot_stream') {
                   var reg = msg.reg;
                   var items = msg.items || msg.value;
                   state[reg] = items;
                   state['bus:' + reg] = items;
                   updateDOM();
+                  notifyStateListeners(reg, items);
                 }
               } catch(e) {}
             };
           } catch(e) {}
         }
       })();
+      ${PanelWebWidgets.getClientRuntimeScript()}
     </script>
+    ${seoConfig.extraScripts || ''}
 </body>
 </html>`;
     }
@@ -1776,6 +2324,10 @@ class DolphinWebEngine {
         classes.forEach(c => {
             if (!c) return;
             if (c.startsWith('web:')) c = c.slice(4);
+            // Responsive / state variants (sm: md: lg: xl: hover: focus: dark: ...) belong to
+            // the stylesheet. Inlining them used to collapse e.g. `grid-cols-1 xl:grid-cols-5`
+            // into a single inline `grid-template-columns`, killing every breakpoint.
+            if (c.indexOf(':') !== -1) return;
             if (c.startsWith('px-')) {
                 const val = c.slice(3);
                 if (!isNaN(parseFloat(val))) styles.push(`padding-left:${parseFloat(val) * 4}px;padding-right:${parseFloat(val) * 4}px`);
@@ -1938,7 +2490,7 @@ class DolphinWebEngine {
     }
 
     _escapeHTML(str) {
-        if (!str) return '';
+        if (str === undefined || str === null || str === '') return '';
         return String(str)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')

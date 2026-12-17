@@ -102,7 +102,12 @@ const TARGET_DIRECTIVE = {
   SEARCH:   0x00E7, // 231 (Direct Search)
   FILTER:   0x00E8, // 232 (Predicate Filter)
   SORT:     0x00E9, // 233 (Sort)
-  CLEAR:    0x00EA  // 234 (Reset Filter)
+  CLEAR:    0x00EA, // 234 (Reset Filter)
+  SWAP:     0x00EB, // 235 (Polymorphic Mode Swap)
+  PAGE:     0x00EC, // 236 (Pagination prev/next)
+  PRINT:    0x00ED, // 237 (Print Receipt/Marksheet/Slip)
+  ACK:      0x00EE, // 238 (Acknowledge & Reply)
+  BATCH:    0x00EF  // 239 (Bulk Batch Save/Apply)
 };
 
 class TitanMicroBusEngine {

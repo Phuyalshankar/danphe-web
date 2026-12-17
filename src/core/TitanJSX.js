@@ -182,7 +182,6 @@ function mount(vnode, engine) {
   if (tag === 'layer') return mount(h('g', { className: `ub-layer ${props.className || props.class || ''}`.trim(), ...props }, children), engine);
   if (tag === 'indicator' && tw.TitanIndicator) return tw.TitanIndicator(props, engine);
   if (tag === 'andon' && tw.TitanAndon) return tw.TitanAndon(props, engine);
-  if (tag === 'gauge' && tw.TitanGauge) return tw.TitanGauge(props, engine);
   if (tag === 'knob' && tw.TitanKnob) return tw.TitanKnob(props, engine);
   if (tag === 'seg7' && tw.Titan7Seg) return tw.Titan7Seg(props, engine);
   if (tag === 'nepalflag' && tw.TitanNepalFlag) return tw.TitanNepalFlag(props);
@@ -542,7 +541,6 @@ const HARDWARE_TAGS = {
   'turtle': 'TitanPath',
   'indicator': 'TitanIndicator',
   'andon': 'TitanAndon',
-  'gauge': 'TitanGauge',
   'knob': 'TitanKnob',
   'seg7': 'Titan7Seg',
   'nepalflag': 'TitanNepalFlag',
@@ -554,9 +552,10 @@ const HARDWARE_TAGS = {
 function transpileJSX(code, isTopLevel = true) {
   code = code.replace(/\bcomponent\s+([A-Za-z0-9_$]+)/g, 'function $1');
 
-  // 🏛️ Dynamic Register DSL: reg form:: name, email, password;
-  code = code.replace(/(?:^|\n)\s*(?:reg|register)\s+([A-Za-z0-9_$]+)::\s*([^;\n]+);?/g, (m, group, fields) => {
-    return `\nconst ${group} = (typeof TitanRegisters !== 'undefined' ? TitanRegisters : (typeof reg !== 'undefined' ? { reg } : require('../registers/TitanRegisters'))).reg('${group}:: ${fields.trim()}');\n`;
+  // 🏛️ Dynamic Register DSL: reg form:: a, b; OR reg form { a, b }
+  code = code.replace(/(?:^|\n)\s*(?:reg|register)\s+([A-Za-z0-9_$.]+)\s*(?:::\s*([^;\n]+)|\{([^}]+)\});?/g, (m, group, colonFields, braceFields) => {
+    const fields = (colonFields !== undefined ? colonFields : braceFields || '').trim();
+    return `\nconst ${group.replace(/\./g, '_')} = (typeof TitanRegisters !== 'undefined' ? TitanRegisters : (typeof reg !== 'undefined' ? { reg } : require('../registers/TitanRegisters'))).reg('${group}:: ${fields}');\n`;
   });
   let pos = 0;
   const len = code.length;
@@ -842,6 +841,8 @@ const TitanJSX = {
   cleanupNode,
   mount,
   transpileJSX,
+  logic: (fn) => fn,
+  emitAudio: () => {},
   _getEngineValue,
   TitanWidgets: _localWidgets,
   TitanPatro: _localPatro,

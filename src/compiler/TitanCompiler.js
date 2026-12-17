@@ -1,6 +1,7 @@
 'use strict';
 
 const TitanRegisters = require('../registers/TitanRegisters');
+const TitanLogicCompiler = require('./TitanLogicCompiler');
 
 /**
  * ⚡ TITAN COMPILER (Direct Single-Pass 2-Stage Pipeline)
@@ -59,6 +60,13 @@ class TitanCompiler {
             titandisk: 0x73, TitanDisk: 0x73, disk: 0x73, Disk: 0x73,
             hoster: 0x74, Hoster: 0x74, livehost: 0x74, LiveHost: 0x74,
             thorvg: 0x61, ThorVG: 0x61, svg: 0x61, draw: 0x61, Draw: 0x61,
+            gauge: 0x58, Gauge: 0x58,
+            chart: 0x59, Chart: 0x59,
+            datatable: 0x5A, DataTable: 0x5A, 'data-table': 0x5A, 'data_table': 0x5A,
+            flowgraph: 0x5B, FlowGraph: 0x5B, 'flow-graph': 0x5B, 'flow_graph': 0x5B,
+            metricmatrix: 0x5C, MetricMatrix: 0x5C, 'metric-matrix': 0x5C, 'metric_matrix': 0x5C,
+            schemaform: 0x5D, SchemaForm: 0x5D, 'schema-form': 0x5D, 'schema_form': 0x5D,
+            drawvm: 0x5E, DrawVM: 0x5E, 'draw-vm': 0x5E, 'draw_vm': 0x5E,
             seg7: 0x61, Seg7: 0x61, '7seg': 0x61, 'seven-segment': 0x61, SevenSegment: 0x61,
             state: 0xD0, State: 0xD0,
             spacer: 0x12, Spacer: 0x12,
@@ -588,9 +596,19 @@ class TitanCompiler {
             txNum = TitanRegisters.resolve(props.action);
         }
         if (!txNum) {
-            if (targetTokens.includes('flip')) txNum = 0x00E1; // Fixed TARGET_REG_FLIP
-            else if (targetTokens.includes('save')) txNum = 0x00E2; // Fixed TARGET_REG_SAVE
-            else if (targetTokens.includes('delete')) txNum = 0x00E3; // Fixed TARGET_REG_DELETE
+            if (targetTokens.includes('flip')) txNum = 0x00E1; // TARGET_FLIP
+            else if (targetTokens.includes('save')) txNum = 0x00E2; // TARGET_SAVE
+            else if (targetTokens.includes('delete')) txNum = 0x00E3; // TARGET_DELETE
+            else if (targetTokens.includes('add')) txNum = 0x00E6; // TARGET_ADD
+            else if (targetTokens.includes('search')) txNum = 0x00E7; // TARGET_SEARCH
+            else if (targetTokens.includes('filter')) txNum = 0x00E8; // TARGET_FILTER
+            else if (targetTokens.includes('sort')) txNum = 0x00E9; // TARGET_SORT
+            else if (targetTokens.includes('clear')) txNum = 0x00EA; // TARGET_CLEAR
+            else if (targetTokens.includes('swap') || targetTokens.includes('morph')) txNum = 0x00EB; // TARGET_SWAP
+            else if (targetTokens.includes('paginate')) txNum = 0x00EC; // TARGET_PAGE
+            else if (targetTokens.includes('print')) txNum = 0x00ED; // TARGET_PRINT
+            else if (targetTokens.includes('ack')) txNum = 0x00EE; // TARGET_ACK
+            else if (targetTokens.includes('batch')) txNum = 0x00EF; // TARGET_BATCH
         }
         bin[16] = (txNum >> 8) & 0xFF;
         bin[17] = txNum & 0xFF;
@@ -756,6 +774,13 @@ class TitanCompiler {
                     if (targetTokens.includes('flip')) btnAction = 'target:flip';
                     else if (targetTokens.includes('save')) btnAction = 'target:save';
                     else if (targetTokens.includes('delete')) btnAction = 'target:delete';
+                    else if (targetTokens.includes('add')) btnAction = 'target:add';
+                    else if (targetTokens.includes('swap') || targetTokens.includes('morph')) btnAction = 'target:swap';
+                    else if (targetTokens.includes('filter')) btnAction = 'target:filter';
+                    else if (targetTokens.includes('paginate')) btnAction = 'target:paginate';
+                    else if (targetTokens.includes('print')) btnAction = 'target:print';
+                    else if (targetTokens.includes('ack')) btnAction = 'target:ack';
+                    else if (targetTokens.includes('batch')) btnAction = 'target:batch';
                     else if (targetTokens.includes('theme') || targetTokens.includes('toggle')) btnAction = 'toggle_theme';
                     else if (txNum > 0) {
                         btnAction = `bus:0x${txNum.toString(16)}`;
@@ -901,6 +926,38 @@ class TitanCompiler {
                 const action = props.action || (props.rx !== undefined ? `bus:${props.rx}` : (props.tx !== undefined ? `bus:${props.tx}` : (props.address !== undefined ? `bus:${props.address}` : '')));
                 stringPool.push(action);
                 stringPool.push(props.svg || props.src || '');
+                break;
+            }
+            case 0x58: // Gauge
+            case 0x59: // Chart
+            case 0x5A: // DataTable
+            case 0x5B: // FlowGraph
+            case 0x5C: // MetricMatrix
+            case 0x5D: // SchemaForm
+            case 0x5E: { // DrawVM
+                let panelAct = props.action || '';
+                if (!panelAct && (props.onClick || props.onclick)) {
+                    let bodySrc = String(props.onClick || props.onclick);
+                    const arrIdx = bodySrc.indexOf('=>');
+                    if (arrIdx !== -1) {
+                        bodySrc = bodySrc.slice(arrIdx + 2).trim();
+                        if (bodySrc.startsWith('{') && bodySrc.endsWith('}')) bodySrc = bodySrc.slice(1, -1);
+                    }
+                    panelAct = TitanLogicCompiler.compileBody(bodySrc, (id) => {
+                        const r = TitanRegisters.resolve(id);
+                        return r > 0 ? { reg: r, slot: 0 } : null;
+                    }).calcAction;
+                } else if (!panelAct && txNum > 0) {
+                    panelAct = `bus:0x${txNum.toString(16)}`;
+                } else if (!panelAct && rxNum > 0) {
+                    panelAct = `rx:0x${rxNum.toString(16)}`;
+                }
+                const metaSpec = TitanLogicCompiler.encodePanelMeta(opcode, props, (id) => {
+                    const r = TitanRegisters.resolve(id);
+                    return r > 0 ? { reg: r, slot: 0 } : null;
+                });
+                stringPool.push(panelAct);
+                stringPool.push(metaSpec);
                 break;
             }
             case 0x30: { // Route Commutator

@@ -321,7 +321,7 @@ class ModbusBridge {
     return (entry.fc === 1 || entry.fc === 2) ? 'coil' : 'register';
   }
 
-  async _read(entry) {
+  async readRaw(entry) {
     const slaveId = this._slaveFor(entry);
     const kind = this._kindOf(entry);
     const scale = entry.scale !== undefined ? entry.scale : 1;
@@ -335,7 +335,11 @@ class ModbusBridge {
       pdu.writeUInt16BE(qty, 3);
       const resp = await this._request(pdu, slaveId);
       const bit = (resp[2] >> 0) & 1;
-      return Math.round((bit * scale + offset) * 1000) / 1000;
+      return {
+        value: Math.round((bit * scale + offset) * 1000) / 1000,
+        rawRegs: [bit],
+        rawHex: resp.slice(2).toString('hex').toUpperCase(),
+      };
     }
     const fc = entry.fc || 3;
     const qty = regCount(entry.type || 'uint16');
@@ -347,7 +351,16 @@ class ModbusBridge {
     const regs = [];
     for (let i = 0; i < qty; i++) regs.push(resp.readUInt16BE(2 + i * 2));
     const v = decodeValue(entry.type || 'uint16', regs, entry.wordOrder || entry.byteOrder) * scale + offset;
-    return Math.round(v * 1000) / 1000;
+    return {
+      value: Math.round(v * 1000) / 1000,
+      rawRegs: regs,
+      rawHex: regs.map((r) => r.toString(16).toUpperCase().padStart(4, '0')).join(' '),
+    };
+  }
+
+  async _read(entry) {
+    const res = await this.readRaw(entry);
+    return res.value;
   }
 
   async pollOnce() {
@@ -436,5 +449,74 @@ class ModbusBridge {
 }
 
 ModbusBridge.crc16 = crc16;
+
+ModbusBridge.probeRegister = async function probeRegister(transport, entry = {}, timeoutMs = 2500) {
+  const slaveId = entry.slaveId !== undefined ? Number(entry.slaveId) : (entry.unitId !== undefined ? Number(entry.unitId) : 1);
+  const fullEntry = {
+    reg: Number(entry.reg) || 1,
+    slaveId,
+    fc: Number(entry.fc) || 3,
+    address: Number(entry.address) || 0,
+    type: entry.type || 'uint16',
+    wordOrder: entry.wordOrder || entry.byteOrder || 'ABCD',
+    scale: entry.scale !== undefined ? Number(entry.scale) : 1,
+    offset: entry.offset !== undefined ? Number(entry.offset) : 0,
+    kind: entry.kind,
+  };
+  const bridge = new ModbusBridge({
+    transport,
+    slaveId,
+    timeoutMs: Number(timeoutMs) || 2500,
+    registers: [fullEntry],
+    onError: () => {},
+  });
+  const started = Date.now();
+  try {
+    await bridge.connect();
+    const res = await bridge.readRaw(fullEntry);
+    return {
+      ok: true,
+      value: res.value,
+      rawRegs: res.rawRegs,
+      rawHex: res.rawHex,
+      latencyMs: Date.now() - started,
+      slaveId,
+      address: fullEntry.address,
+      fc: fullEntry.fc,
+      type: fullEntry.type,
+      wordOrder: fullEntry.wordOrder,
+    };
+  } finally {
+    try { bridge.stop(); } catch (_) {}
+  }
+};
+
+ModbusBridge.listSerialPorts = async function listSerialPorts() {
+  try {
+    const sp = require('serialport');
+    if (sp && sp.SerialPort && typeof sp.SerialPort.list === 'function') {
+      const list = await sp.SerialPort.list();
+      return list.map((p) => ({ path: p.path, manufacturer: p.manufacturer || '', friendlyName: p.friendlyName || p.path }));
+    }
+  } catch (_) {}
+  if (process.platform === 'win32') {
+    try {
+      const { execFileSync } = require('child_process');
+      const out = execFileSync('reg', ['query', 'HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM'], { encoding: 'utf8', timeout: 1500 });
+      const ports = [];
+      for (const line of out.split(/\r?\n/)) {
+        const m = line.match(/REG_SZ\s+(COM\d+)/i);
+        if (m) ports.push({ path: m[1].toUpperCase(), manufacturer: 'Windows Serial', friendlyName: m[1].toUpperCase() });
+      }
+      return ports;
+    } catch (_) { return []; }
+  }
+  try {
+    const fs = require('fs');
+    return fs.readdirSync('/dev')
+      .filter((n) => /^(ttyUSB|ttyACM|ttyS\d|cu\.usb)/i.test(n))
+      .map((n) => ({ path: '/dev/' + n, manufacturer: 'POSIX Serial', friendlyName: '/dev/' + n }));
+  } catch (_) { return []; }
+};
 
 module.exports = { ModbusBridge, crc16, decodeValue, encodeValue, regCount };

@@ -63,9 +63,14 @@ function parseData(data) {
 
 function requireDriver(pkg, installHint) {
   try {
-    return require(pkg);
+    const resolved = require.resolve(pkg, { paths: [__dirname, process.cwd(), path.join(process.cwd(), 'node_modules')] });
+    return require(resolved);
   } catch (_) {
-    throw new Error(`Third-party DB driver missing. Install with: ${installHint}`);
+    try {
+      return require(pkg);
+    } catch (_2) {
+      throw new Error(`Third-party DB driver missing. Install with: ${installHint}`);
+    }
   }
 }
 
@@ -145,6 +150,36 @@ class SqliteStore {
     const col = this._table(collection);
     const res = this.db.prepare(`DELETE FROM "${col}" WHERE id = ?`).run(String(id));
     return res.changes > 0;
+  }
+
+  async ensureSchema(ddlList = []) {
+    for (const ddl of ddlList) {
+      if (ddl && String(ddl).trim()) this.db.exec(String(ddl));
+    }
+  }
+
+  async sql(query, params = []) {
+    const q = String(query || '').trim();
+    const upper = q.slice(0, 12).toUpperCase();
+    const stmt = this.db.prepare(q);
+    if (upper.startsWith('SELECT') || upper.startsWith('WITH') || upper.startsWith('PRAGMA')) {
+      return stmt.all(...params);
+    }
+    const info = stmt.run(...params);
+    return { affectedRows: info.changes || 0, insertId: Number(info.lastInsertRowid || 0) };
+  }
+
+  async transaction(fn) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const txApi = { sql: (q, p = []) => this.sql(q, p) };
+      const out = await fn(txApi);
+      this.db.exec('COMMIT');
+      return out;
+    } catch (err) {
+      try { this.db.exec('ROLLBACK'); } catch (_) {}
+      throw err;
+    }
   }
 
   async close() { this.db.close(); }
@@ -306,6 +341,65 @@ class SqlStore {
     const rows = await this._exec(`DELETE FROM ${col} WHERE id = ${this.dialect.placeholder(1)}`, [String(id)]);
     if (this.kind === 'postgres') return rows.rowCount > 0;
     return rows.affectedRows > 0;
+  }
+
+  async ensureSchema(ddlList = []) {
+    for (const ddl of ddlList) {
+      if (ddl && String(ddl).trim()) await this._exec(String(ddl));
+    }
+  }
+
+  async sql(query, params = []) {
+    const rows = await this._exec(String(query), params);
+    if (this.kind === 'postgres') {
+      return Array.isArray(rows.rows) && rows.command === 'SELECT'
+        ? rows.rows
+        : { affectedRows: rows.rowCount || 0, rows: rows.rows || [] };
+    }
+    if (Array.isArray(rows)) return rows;
+    return { affectedRows: rows.affectedRows || 0, insertId: Number(rows.insertId || 0) };
+  }
+
+  async transaction(fn) {
+    if (this.kind === 'postgres') {
+      const client = await this.pool.connect();
+      try {
+        await client.query('BEGIN');
+        const txApi = {
+          sql: async (q, p = []) => {
+            const res = await client.query(String(q), p);
+            return res.command === 'SELECT' ? res.rows : { affectedRows: res.rowCount || 0, rows: res.rows || [] };
+          }
+        };
+        const out = await fn(txApi);
+        await client.query('COMMIT');
+        return out;
+      } catch (err) {
+        try { await client.query('ROLLBACK'); } catch (_) {}
+        throw err;
+      } finally {
+        client.release();
+      }
+    }
+    const conn = await this.pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const txApi = {
+        sql: async (q, p = []) => {
+          const [rows] = await conn.query(String(q), p);
+          if (Array.isArray(rows)) return rows;
+          return { affectedRows: rows.affectedRows || 0, insertId: Number(rows.insertId || 0) };
+        }
+      };
+      const out = await fn(txApi);
+      await conn.commit();
+      return out;
+    } catch (err) {
+      try { await conn.rollback(); } catch (_) {}
+      throw err;
+    } finally {
+      conn.release();
+    }
   }
 
   async close() { if (this.pool) await this.pool.end(); }

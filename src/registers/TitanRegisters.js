@@ -14,6 +14,9 @@ const TITAN_REGISTERS = Object.freeze({
   SYS_HEARTBEAT: 0x0002,
   SYS_AUTH_TOKEN: 0x0003,
   SYS_STATUS_FLAGS: 0x0004,
+  SYS_AUTH_ROLE: 0x0005,
+  SYS_AUTH_CAPS: 0x0006,
+  SYS_TENANT_ID: 0x0007,
   SYS_E_STOP: 9,
   SYS_ROUTE: 0x000a,
   SYS_THEME_MODE: 0x000c,
@@ -45,6 +48,16 @@ const TITAN_REGISTERS = Object.freeze({
   TARGET_DELETE: 0x00E3,
   TARGET_MIRROR: 0x00E4,
   TARGET_EDITABLE: 0x00E5,
+  TARGET_ADD: 0x00E6,
+  TARGET_SEARCH: 0x00E7,
+  TARGET_FILTER: 0x00E8,
+  TARGET_SORT: 0x00E9,
+  TARGET_CLEAR: 0x00EA,
+  TARGET_SWAP: 0x00EB,
+  TARGET_PAGE: 0x00EC,
+  TARGET_PRINT: 0x00ED,
+  TARGET_ACK: 0x00EE,
+  TARGET_BATCH: 0x00EF,
 
   // ZONE 1: Android Hardware Sensors, Battery & Connectivity (0x1000 - 0x1050)
   TEL_BATTERY: 0x1000,
@@ -273,6 +286,18 @@ const TITAN_ALIASES = Object.freeze({
   'flip':             0x00E1,
   'save':             0x00E2,
   'delete':           0x00E3,
+  'mirror':           0x00E4,
+  'editable':         0x00E5,
+  'add':              0x00E6,
+  'search':           0x00E7,
+  'filter':           0x00E8,
+  'sort':             0x00E9,
+  'clear':            0x00EA,
+  'swap':             0x00EB,
+  'paginate':         0x00EC,
+  'print':            0x00ED,
+  'ack':              0x00EE,
+  'batch':            0x00EF,
 
   // 📞 Calling & P2P
   'calldial':         0x10,
@@ -294,9 +319,13 @@ let _nextDynamicAddress = 0x4000; // Zone 4: Dynamic User Registers (0x4000 - 0x
  * Binds a parent register with sequential 8-bit dynamic slots (name::field).
  */
 class FormRegister {
-  constructor(baseReg, name, fields = []) {
+  constructor(baseReg, name, fields = [], fieldTargets = {}) {
     this._baseReg = baseReg & 0xFFFF;
     this._name = String(name).trim();
+    const lowName = this._name.toLowerCase();
+    this.isRoute = (lowName === 'nav' || lowName === 'route' || lowName.startsWith('nav') || lowName.startsWith('route'));
+    this.reg = this._baseReg;
+    this.fullName = this._name;
     this._fields = new Map();
     this.valueOf = () => this._baseReg;
     this.toString = () => this._name;
@@ -304,13 +333,16 @@ class FormRegister {
     fields.forEach((field, index) => {
       const fieldName = String(field).trim();
       const slotId = (index + 1) & 0xFF; // Slots 1-255
+      const explicitTarget = fieldTargets[fieldName];
+      const fieldReg = explicitTarget !== undefined ? (explicitTarget & 0xFFFF) : this._baseReg;
       const fieldObj = {
-        reg: this._baseReg,
-        slot: slotId,
+        reg: fieldReg,
+        slot: explicitTarget !== undefined ? 0 : slotId,
+        val: index,
         name: fieldName,
         parent: this._name,
         fullName: `${this._name}::${fieldName}`,
-        valueOf: () => this._baseReg,
+        valueOf: () => fieldReg,
         toString: () => `${this._name}::${fieldName}`
       };
       this[fieldName] = fieldObj;
@@ -345,25 +377,83 @@ class FormRegister {
  *   - { form: ['name', 'email', 'password'] }
  *   - { roomLight: 0, roomTemp: { default: 24 } }
  */
-function defineRegisters(schema) {
+function _parseFieldList(rawFieldsStr) {
+  const fields = [];
+  const fieldTargets = {};
+  if (!rawFieldsStr) return { fields, fieldTargets };
+  for (const rawEntry of rawFieldsStr.split(',')) {
+    const entry = rawEntry.trim();
+    if (!entry) continue;
+    const colonIdx = entry.indexOf(':');
+    if (colonIdx !== -1) {
+      const fName = entry.slice(0, colonIdx).trim();
+      const fTargetRaw = entry.slice(colonIdx + 1).trim();
+      if (fName) {
+        fields.push(fName);
+        if (fTargetRaw) {
+          const parsed = fTargetRaw.startsWith('0x') || fTargetRaw.startsWith('0X')
+            ? parseInt(fTargetRaw.slice(2), 16)
+            : parseInt(fTargetRaw, 10);
+          if (!isNaN(parsed)) fieldTargets[fName] = parsed & 0xFFFF;
+        }
+      }
+    } else {
+      fields.push(entry);
+    }
+  }
+  return { fields, fieldTargets };
+}
+
+function defineRegisters(schema, explicitBase = null) {
   if (!schema) return {};
 
-  // Case 1: String definition: "reg form:: name, email, password;" or "form:: name, email, password"
+  const parsedExplicit = (typeof explicitBase === 'number')
+    ? (explicitBase & 0xFFFF)
+    : (typeof explicitBase === 'string' && explicitBase.trim()
+      ? parseInt(explicitBase.trim(), explicitBase.trim().startsWith('0x') || explicitBase.trim().startsWith('0X') ? 16 : 10) & 0xFFFF
+      : null);
+
+  // Case 1a: Array 2nd arg: reg('nav', ['home', 'sensors'])
+  if (typeof schema === 'string' && Array.isArray(explicitBase)) {
+    const formName = schema.replace(/^reg\s+/i, '').trim();
+    const low = formName.toLowerCase();
+    const baseReg = (low === 'nav' || low === 'route') ? 10 : (_nextDynamicAddress++);
+    return new FormRegister(baseReg, formName, explicitBase);
+  }
+
+  // Case 1b: String definition matching BOTH Native & Web DSL:
+  //   "nav { home, sensors }", "nav(home, sensors)", "nav:: home, sensors", "reg form:: a, b;"
   if (typeof schema === 'string') {
     const cleaned = schema.replace(/^reg\s+/i, '').replace(/;+$/, '').trim();
-    if (cleaned.includes('::')) {
-      const [formPart, fieldsPart] = cleaned.split('::');
-      const formName = formPart.trim();
-      const fields = fieldsPart ? fieldsPart.split(',').map(s => s.trim()).filter(Boolean) : [];
-      const baseReg = _nextDynamicAddress++;
-      const formInstance = new FormRegister(baseReg, formName, fields);
-      return formInstance;
+    let formName = '';
+    let fieldsStr = null;
+
+    let openBrace = cleaned.indexOf('{');
+    if (openBrace === -1) openBrace = cleaned.indexOf('(');
+    if (openBrace !== -1) {
+      const closeCh = cleaned[openBrace] === '{' ? '}' : ')';
+      const closeIdx = cleaned.lastIndexOf(closeCh);
+      formName = cleaned.slice(0, openBrace).trim();
+      fieldsStr = cleaned.slice(openBrace + 1, closeIdx !== -1 ? closeIdx : cleaned.length).trim();
+    } else if (cleaned.includes('::')) {
+      const dcIdx = cleaned.indexOf('::');
+      formName = cleaned.slice(0, dcIdx).trim();
+      fieldsStr = cleaned.slice(dcIdx + 2).trim();
+    }
+
+    if (fieldsStr !== null) {
+      const { fields, fieldTargets } = _parseFieldList(fieldsStr);
+      const low = formName.toLowerCase();
+      const baseReg = (parsedExplicit !== null && !isNaN(parsedExplicit))
+        ? parsedExplicit
+        : ((low === 'nav' || low === 'route') ? 10 : (_nextDynamicAddress++));
+      return new FormRegister(baseReg, formName, fields, fieldTargets);
     } else {
       // Comma-separated list of standalone registers: "roomLight, roomTemp, fanSpeed"
       const names = cleaned.split(',').map(s => s.trim()).filter(Boolean);
       const res = {};
       names.forEach(name => {
-        const addr = _nextDynamicAddress++;
+        const addr = (parsedExplicit !== null && !isNaN(parsedExplicit)) ? parsedExplicit : (_nextDynamicAddress++);
         const item = {
           reg: addr,
           slot: 0,

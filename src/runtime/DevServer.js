@@ -48,12 +48,23 @@ class DolphinServer extends EventEmitter {
         super();
         this.host = options.host || '0.0.0.0';
         this.port = options.port || 9091;
+        this.production = Boolean(options.production);
+        this.tcpAllowlist = Array.isArray(options.tcpAllowlist) ? options.tcpAllowlist : null;
         this.devices = new Map();
         this.extensionMap = new Map();
 
+        const normalizeIp = (ip) => String(ip || '').replace(/^::ffff:/, '');
+
         const handleConnection = (socket) => {
+            const rawAddr = socket.remoteAddress;
+            const normAddr = normalizeIp(rawAddr);
+            if (this.tcpAllowlist && !this.tcpAllowlist.includes(normAddr) && !this.tcpAllowlist.includes(rawAddr)) {
+                console.warn(`🛡️ [TCP Allowlist] Blocked unauthorized device IP: ${rawAddr}`);
+                try { socket.destroy(); } catch (_) {}
+                return;
+            }
             const id = Math.random().toString(36).substring(7);
-            const addr = socket.remoteAddress;
+            const addr = rawAddr;
             const device = { id, addr, status: 'CONNECTED', socket, connectedAt: Date.now() };
             this.devices.set(id, device);
 
@@ -161,19 +172,20 @@ class DolphinServer extends EventEmitter {
         this.compatServer = net.createServer(handleConnection);
 
         // Ping heartbeat every 8 seconds
-        setInterval(() => {
+        this._pingTimer = setInterval(() => {
             const pingMsg = Buffer.from([0x04, 0, 0, 0, 0]);
             for (const dev of this.devices.values()) {
                 try { dev.socket.write(pingMsg); } catch(e) {}
             }
         }, 8000);
+        if (this._pingTimer.unref) this._pingTimer.unref();
     }
 
     start() {
         this.server.listen(this.port, this.host, () => {
             console.log(`✅ Danphe TCP Server listening on ${this.host}:${this.port}`);
         });
-        if (this.port !== 7788) {
+        if (!this.production && this.port !== 7788) {
             try {
                 this.compatServer.listen(7788, this.host, () => {
                     console.log(`✅ Danphe TCP Server also listening on ${this.host}:7788 (HotPatch Compatibility)`);
@@ -184,6 +196,7 @@ class DolphinServer extends EventEmitter {
     }
 
     stop() {
+        if (this._pingTimer) { clearInterval(this._pingTimer); this._pingTimer = null; }
         for (const dev of this.devices.values()) {
             try { dev.socket.destroy(); } catch (_) {}
         }
@@ -300,8 +313,15 @@ class DevServer extends EventEmitter {
         this.httpPort = options.httpPort || 9090; // HTTP Dashboard (9090)
         this.watchDir = options.watchDir || path.resolve(__dirname, '../..');
         this.modbus = options.modbus || null;
+        this.production = Boolean(options.production || process.env.DANPHE_PRODUCTION === '1' || process.env.NODE_ENV === 'production');
+        this.securityHeaders = options.securityHeaders !== undefined ? Boolean(options.securityHeaders) : this.production;
+        this.publicSse = Boolean(options.publicSse);
+        this.authVerifier = typeof options.authVerifier === 'function' ? options.authVerifier : null;
+        this.beforeAction = typeof options.beforeAction === 'function' ? options.beforeAction : null;
+        this.customHandler = typeof options.customHandler === 'function' ? options.customHandler : null;
+        this.tcpAllowlist = Array.isArray(options.tcpAllowlist) ? options.tcpAllowlist : null;
 
-        this.server = new DolphinServer({ host: this.host, port: this.port });
+        this.server = new DolphinServer({ host: this.host, port: this.port, production: this.production, tcpAllowlist: this.tcpAllowlist });
         this.httpServer = null;
 
         this._bundle = null;
@@ -440,7 +460,9 @@ class DevServer extends EventEmitter {
 
     async start() {
         this.server.start();
-        this._startUDPDiscovery();
+        if (!this.production && process.env.DANPHE_DISABLE_DEV_TOOLS !== '1') {
+            this._startUDPDiscovery();
+        }
 
         this.server.on('deviceConnected', (device) => {
             console.log(`✅ Device ${device.id} connected (${device.addr})`);
@@ -552,7 +574,7 @@ class DevServer extends EventEmitter {
             }
         });
 
-        this.server.on('deviceAction', ({ id, action, value, values }) => {
+        this.server.on('deviceAction', ({ id, action, value, values, user }) => {
             if (action && action.startsWith('nav:')) {
                 this.deviceScreens[id] = action.substring(4);
             }
@@ -589,7 +611,7 @@ class DevServer extends EventEmitter {
             console.log(`⚡ Device Tap Action [${id}]: ${action} = ${value}`);
             let _handled = false;
             if (this._appActionHandler) {
-                try { _handled = this._appActionHandler(action, value, id, values) === true; } catch(e) {}
+                try { _handled = this._appActionHandler(action, value, id, values, user) === true; } catch(e) {}
             }
             if (!_handled && action && String(action).startsWith('target:')) {
                 this._handleFlipTarget(String(action), values || {});
@@ -603,7 +625,9 @@ class DevServer extends EventEmitter {
         });
 
         this._startHTTP();
-        this._startWatcher();
+        if (!this.production && process.env.DANPHE_DISABLE_DEV_TOOLS !== '1') {
+            this._startWatcher();
+        }
 
         const modbusConfigs = Array.isArray(this.modbus) ? this.modbus
             : (this.modbus && Array.isArray(this.modbus.devices) ? this.modbus.devices : (this.modbus ? [this.modbus] : []));
@@ -850,6 +874,11 @@ class DevServer extends EventEmitter {
             res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Device-Id, X-Danphe-Token');
         };
         const isAuthorized = (req) => {
+            if (this.authVerifier) {
+                const claim = this.authVerifier(req);
+                if (claim) { req.danpheUser = claim; return true; }
+                return false;
+            }
             const token = process.env.DANPHE_AUTH_TOKEN || '';
             if (!token) return true;
             if (req.headers['x-danphe-token'] === token) return true;
@@ -859,7 +888,7 @@ class DevServer extends EventEmitter {
             } catch (_) {}
             return false;
         };
-        if (!process.env.DANPHE_AUTH_TOKEN) {
+        if (!process.env.DANPHE_AUTH_TOKEN && !this.authVerifier) {
             console.warn('⚠️ [DevServer] DANPHE_AUTH_TOKEN not set - LAN/dev mode (endpoints unauthenticated). Set DANPHE_AUTH_TOKEN before any public exposure.');
         }
         // 🎴 Warm the flip DB store (and its seed cache) at HTTP start; failures are logged, never fatal.
@@ -899,13 +928,25 @@ class DevServer extends EventEmitter {
 
             if (req.method === 'OPTIONS') { cors(res); res.writeHead(204); res.end(); return; }
 
+            if (this.securityHeaders) {
+                res.setHeader('X-Content-Type-Options', 'nosniff');
+                res.setHeader('X-Frame-Options', 'DENY');
+                res.setHeader('Referrer-Policy', 'no-referrer');
+            }
+
+            if (this.customHandler && this.customHandler(req, res, { cors, isAuthorized }) === true) {
+                return;
+            }
+
             const _route = req.url.split('?')[0];
-            const _sensitive = (req.method === 'POST' && (_route === '/action' || _route === '/upload' || _route === '/api/upload')) ||
-                               (req.method === 'GET' && (_route === '/dashboard' || _route === '/admin'));
+            const _authEnforced = Boolean(process.env.DANPHE_AUTH_TOKEN || this.authVerifier);
+            const _sensitive = (req.method === 'POST' && ((_route === '/action' && !this.beforeAction) || _route === '/upload' || _route === '/api/upload')) ||
+                               (req.method === 'GET' && (_route === '/dashboard' || _route === '/admin' ||
+                                 (_authEnforced && (((!this.publicSse && (_route === '/sse' || _route === '/events'))) || _route === '/api/status' || _route === '/dolphin/server'))));
             if (_sensitive && !isAuthorized(req)) {
                 cors(res);
                 res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
-                res.end(JSON.stringify({ error: 'UNAUTHORIZED', hint: 'Set header x-danphe-token or ?token= to DANPHE_AUTH_TOKEN' }));
+                res.end(JSON.stringify({ error: 'UNAUTHORIZED', hint: 'Authenticate via cookie/JWT or set x-danphe-token' }));
                 return;
             }
 
@@ -937,7 +978,10 @@ class DevServer extends EventEmitter {
                     res.writeHead(200, {
                         'Content-Type': 'text/css; charset=utf-8',
                         'Content-Length': cssBuf.length,
-                        'Cache-Control': 'public, max-age=86400'
+                        // Dev server: the theme/CSS layer is rebuilt on every start, so a
+                        // day-long max-age made browsers keep an outdated stylesheet (layout
+                        // and theme fixes "not applying"). Always revalidate instead.
+                        'Cache-Control': 'no-cache'
                     });
                     res.end(cssBuf);
                     return;
@@ -1075,18 +1119,6 @@ class DevServer extends EventEmitter {
                 res.write('data: {"type":"connected"}\n\n');
                 if (!this.sseClients) this.sseClients = [];
                 this.sseClients.push(res);
-                // 📡 Immediate Sync of Current Collections & Registers to Web Browser!
-                try {
-                    const docStorePath = path.join(this.watchDir, 'titan_hotel_docstore.json');
-                    if (fs.existsSync(docStorePath)) {
-                        const rawDocs = JSON.parse(fs.readFileSync(docStorePath, 'utf8'));
-                        // generic collections synced via db:sync
-                        res.write(`data: ${JSON.stringify({ type: 'patch', key: 'menu', value: formattedMenu })}\n\n`);
-                        res.write(`data: ${JSON.stringify({ type: 'patch', key: 'hotel_menu', value: formattedMenu })}\n\n`);
-                        res.write(`data: ${JSON.stringify({ type: 'slot_stream', reg: 0x062a, items: formattedRooms })}\n\n`);
-                        res.write(`data: ${JSON.stringify({ type: 'slot_stream', reg: 0x062b, items: formattedMenu })}\n\n`);
-                    }
-                } catch (e) {}
                 req.on('close', () => {
                     const idx = this.sseClients.indexOf(res);
                     if (idx >= 0) this.sseClients.splice(idx, 1);
@@ -1104,7 +1136,7 @@ class DevServer extends EventEmitter {
                     if (bodyBytes > 1024 * 1024) { tooLarge = true; return; }
                     body += chunk.toString();
                 });
-                req.on('end', () => {
+                req.on('end', async () => {
                     if (tooLarge) {
                         res.writeHead(413, { 'Content-Type': 'application/json' });
                         res.end(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE' }));
@@ -1113,11 +1145,33 @@ class DevServer extends EventEmitter {
                     try {
                         const payload = JSON.parse(body);
                         const { action, value, values } = payload;
+                        const extraHeaders = {};
+                        let actionUser = this.authVerifier ? this.authVerifier(req) : (req.danpheUser || null);
+                        if (this.beforeAction) {
+                            const gate = await this.beforeAction({ action, value, values, req, res, user: actionUser });
+                            if (gate && gate.headers && typeof gate.headers === 'object') {
+                                Object.assign(extraHeaders, gate.headers);
+                            }
+                            if (gate && gate.user !== undefined) actionUser = gate.user;
+                            if (gate && gate.deny) {
+                                res.writeHead(gate.status || 401, {
+                                    'Content-Type': 'application/json; charset=utf-8',
+                                    'Access-Control-Allow-Origin': CORS_ORIGIN,
+                                    ...extraHeaders,
+                                });
+                                res.end(JSON.stringify({ success: false, error: gate.error || 'UNAUTHORIZED' }));
+                                return;
+                            }
+                        }
                         if (action) {
                             console.log(`🌐 [Web Action] ${action} (value: ${value})`);
-                            this.server.emit('deviceAction', { id: 'web-browser', action, value, values });
+                            this.server.emit('deviceAction', { id: 'web-browser', action, value, values, user: actionUser || null });
                         }
-                        res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': CORS_ORIGIN });
+                        res.writeHead(200, {
+                            'Content-Type': 'application/json',
+                            'Access-Control-Allow-Origin': CORS_ORIGIN,
+                            ...extraHeaders,
+                        });
                         res.end(JSON.stringify({ success: true, action }));
                     } catch(err) {
                         res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -1198,11 +1252,14 @@ class DevServer extends EventEmitter {
                 path.join(this.watchDir, cleanUrl),
                 path.join(this.watchDir, 'assets', cleanUrl.replace(/^\/(assets|disk)\//, '')),
                 path.join(this.watchDir, 'public', cleanUrl.replace(/^\/(assets|disk|public)\//, '')),
-                path.join(__dirname, '../../..', cleanUrl),
-                path.join(__dirname, '../../../assets', cleanUrl.replace(/^\/(assets|disk)\//, ''))
+                // Framework-owned assets (e.g. /assets/fontawesome/*): __dirname is src/runtime,
+                // so framework root/assets are ../.. — the old ../../.. escaped to the drive root
+                // (D:\assets) and framework files were unreachable for apps in other directories.
+                path.join(__dirname, '../..', cleanUrl),
+                path.join(__dirname, '../../assets', cleanUrl.replace(/^\/(assets|disk)\//, ''))
             ];
 
-            const allowedRoots = [this.watchDir, path.resolve(__dirname, '../../..'), path.resolve(__dirname, '../../../assets')].map(p => path.resolve(p));
+            const allowedRoots = [this.watchDir, path.resolve(__dirname, '../..')].map(p => path.resolve(p));
             const matchedFile = candidatePaths.map(cp => path.resolve(cp)).find(cp => allowedRoots.some(r => cp === r || cp.startsWith(r + path.sep)) && fs.existsSync(cp) && fs.statSync(cp).isFile());
             if (matchedFile) {
                 const stat = fs.statSync(matchedFile);
@@ -1895,12 +1952,18 @@ class DevServer extends EventEmitter {
                 let navScreens = null;
                 try {
                     let fields = null;
-                    const navOpen = rawCode.indexOf('nav {');
+                    const navOpen = rawCode.indexOf('nav {') >= 0 ? rawCode.indexOf('nav {')
+                        : (rawCode.indexOf('route {') >= 0 ? rawCode.indexOf('route {')
+                        : (rawCode.indexOf('nav(') >= 0 ? rawCode.indexOf('nav(') : rawCode.indexOf('route(')));
                     if (navOpen >= 0) {
-                        const navClose = rawCode.indexOf('}', navOpen);
-                        fields = rawCode.slice(navOpen + 5, navClose).split(',').map(s => s.trim()).filter(Boolean);
-                    } else {
-                        const regNav = rawCode.match(/reg\(\s*'nav::([^']+)'/);
+                        const openCh = rawCode.indexOf('{', navOpen) >= 0 && (rawCode.indexOf('(', navOpen) === -1 || rawCode.indexOf('{', navOpen) < rawCode.indexOf('(', navOpen)) ? '{' : '(';
+                        const closeCh = openCh === '{' ? '}' : ')';
+                        const startIdx = rawCode.indexOf(openCh, navOpen) + 1;
+                        const navClose = rawCode.indexOf(closeCh, startIdx);
+                        if (navClose > startIdx) fields = rawCode.slice(startIdx, navClose).split(',').map(s => s.trim()).filter(Boolean);
+                    }
+                    if (!fields) {
+                        const regNav = rawCode.match(/reg\(\s*'(?:nav|route)::([^']+)'/);
                         if (regNav) fields = regNav[1].split(',').map(s => s.trim()).filter(Boolean);
                     }
                     if (fields && fields.length) {
@@ -1909,9 +1972,14 @@ class DevServer extends EventEmitter {
                         if (idx >= 0) {
                             routeCode = idx;
                         } else {
-                            effectiveRoute = 'home';
                             const homeIdx = fields.indexOf('home');
-                            routeCode = homeIdx >= 0 ? homeIdx : 0;
+                            if (homeIdx >= 0) {
+                                effectiveRoute = 'home';
+                                routeCode = homeIdx;
+                            } else {
+                                effectiveRoute = fields[0] || 'home';
+                                routeCode = 0;
+                            }
                         }
                     }
                 } catch (_) {}
@@ -1985,6 +2053,8 @@ class DevServer extends EventEmitter {
                         reg: require('../registers/TitanRegisters').reg,
                         defineRegisters: require('../registers/TitanRegisters').defineRegisters,
                         TitanRegisters: require('../registers/TitanRegisters'),
+                        logic: (fn) => fn,
+                        emitAudio: () => {},
                         require: (mod) => {
                             if (mod.includes('TitanWidgets')) return TitanWidgets;
                             if (mod.includes('TitanJSX')) return TitanJSX;

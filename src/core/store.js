@@ -31,10 +31,22 @@ class DanpheStore {
    * or: reg('form:: name, email, password')
    */
   reg(namespace, fields = []) {
-    if (typeof namespace === 'string' && namespace.includes('::') && fields.length === 0) {
-      const parts = namespace.split('::');
-      namespace = parts[0].trim();
-      fields = parts[1].split(',').map(s => s.trim()).filter(Boolean);
+    if (typeof namespace === 'string' && (!Array.isArray(fields) || fields.length === 0)) {
+      const cleaned = namespace.replace(/^reg\s+/i, '').replace(/;+$/, '').trim();
+      let openBrace = cleaned.indexOf('{');
+      if (openBrace === -1) openBrace = cleaned.indexOf('(');
+      if (openBrace !== -1) {
+        const closeIdx = cleaned.lastIndexOf(cleaned[openBrace] === '{' ? '}' : ')');
+        namespace = cleaned.slice(0, openBrace).trim();
+        fields = cleaned.slice(openBrace + 1, closeIdx !== -1 ? closeIdx : cleaned.length)
+          .split(',').map(s => s.trim().split(':')[0].trim()).filter(Boolean);
+      } else if (cleaned.includes('::')) {
+        const parts = cleaned.split('::');
+        namespace = parts[0].trim();
+        fields = parts[1].split(',').map(s => s.trim()).filter(Boolean);
+      } else {
+        fields = [];
+      }
     }
 
     this._slotSchema.set(namespace, fields);

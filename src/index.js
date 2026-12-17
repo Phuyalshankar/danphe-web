@@ -9,8 +9,10 @@
 
 const DanpheNativePipeline = require('./DanpheNativePipeline');
 const DolphinWebEngine = require('./web/DolphinWebEngine');
+const SharedJsxCompiler = require('./web/SharedJsxCompiler');
 const TitanCompiler = require('./compiler/TitanCompiler');
 const TitanLvglCompiler = require('./compiler/TitanLvglCompiler');
+const TitanLogicCompiler = require('./compiler/TitanLogicCompiler');
 const { DolphinBinaryProtocol } = require('./protocol/DolphinBinaryProtocol');
 
 // Standalone Core & Register Sheets
@@ -97,7 +99,9 @@ module.exports = {
   DolphinWebEngine,
   TitanCompiler,
   TitanLvglCompiler,
+  TitanLogicCompiler,
   DolphinBinaryProtocol,
+  SharedJsxCompiler,
   pipeline: new DanpheNativePipeline(),
 
   // 🌟 Dedicated Lexer, Parser & Tokenizer Subsystem
@@ -128,6 +132,10 @@ module.exports = {
   TitanCodec: core.TitanCodec,
   TitanVideoReassembler: core.TitanVideoReassembler,
   TitanCommunicatorServer: require('./runtime/TitanCommunicatorServer').TitanCommunicatorServer,
+  DevServer: require('./runtime/DevServer').DevServer,
+  DolphinRuntime: require('./runtime/DolphinRuntime'),
+  attachDolphinRuntime: require('./runtime/DolphinRuntime').attachDolphinRuntime,
+  createAppStore: require('./runtime/DolphinRuntime').createAppStore,
 
   // 🏛️ Dynamic Registers & Namespace Structs
   store: require('./core/store').defaultStore,

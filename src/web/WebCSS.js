@@ -20,13 +20,15 @@ class WebCSS {
             --radius-2xl: 20px;
         }
 
-        /* 🐬 DolphinCSS 2.0 Core Universal Tokens Engine */
+        /* 🐬 DolphinCSS 2.0 Core Universal Tokens Engine
+           NOTE: default surface is a solid dark canvas. Himalayan photo wallpapers are
+           opt-in via an explicit theme class (.bg-everest / .bg-sagarmatha-photo) —
+           a photo background must never be forced on apps that don't ask for it. */
         html, body {
             min-height: 100vh;
             color: #f8fafc !important;
-            background: linear-gradient(rgba(8, 14, 28, 0.40), rgba(8, 14, 28, 0.50)), url('/assets/sagarmatha.jpg') no-repeat center center fixed !important;
-            background-size: cover !important;
-            background-attachment: fixed !important;
+            background: #070d19 !important;
+            background-image: none !important;
         }
 
         /* 🏔️ Majestic Mount Everest (Sagarmatha) Real High-Res Photography Wallpaper */
@@ -84,7 +86,7 @@ class WebCSS {
             box-shadow: 0 20px 40px -10px rgba(15, 23, 42, 0.10), inset 0 1px 2px 0 #ffffff, 0 0 25px rgba(56, 189, 248, 0.20) !important;
         }
 
-        [data-theme-mode="light"] {
+        body.bg-light, .theme-light, [data-theme-mode="light"] {
             --color-surface: rgba(255, 255, 255, 0.75) !important;
             --color-text: #0f172a !important;
         }
@@ -123,6 +125,26 @@ class WebCSS {
             color: #64748b !important;
         }
 
+        /* Light: opacity-variant utilities + non-filled fx chips.
+           Engine ले यी class हरूलाई inline style मा बदल्छ, त्यसैले !important चाहिन्छ।
+           (पहिले app layer ले गर्नुपर्थ्यो — अब framework कै जिम्मेवारी) */
+        .theme-light [class*="text-white/"], body.bg-light [class*="text-white/"], [data-theme-mode="light"] [class*="text-white/"] {
+            color: #475569 !important;
+        }
+        .theme-light [class*="bg-white/"], body.bg-light [class*="bg-white/"], [data-theme-mode="light"] [class*="bg-white/"] {
+            background-color: rgba(15, 23, 42, 0.045) !important;
+        }
+        .theme-light [class*="border-white/"], body.bg-light [class*="border-white/"], [data-theme-mode="light"] [class*="border-white/"] {
+            border-color: rgba(15, 23, 42, 0.12) !important;
+        }
+        .theme-light button[class*="fx-"]:not(.filled), body.bg-light button[class*="fx-"]:not(.filled), [data-theme-mode="light"] button[class*="fx-"]:not(.filled) {
+            background-image: none !important;
+            background-color: #eef2f7 !important;
+            color: #0f172a !important;
+            border-color: #cbd5e1 !important;
+            box-shadow: none !important;
+        }
+
         .theme-light input, body.bg-light input, [data-theme-mode="light"] input {
             color: #0f172a !important;
             background: rgba(255, 255, 255, 0.95) !important;
@@ -132,47 +154,71 @@ class WebCSS {
             color: #94a3b8 !important;
         }
 
+        /* @layer utilities: base को layered !important fx background हरूलाई जित्न यही layer चाहिन्छ
+           (unlayered !important सधैं layered !important सँग हार्छ) */
+        @layer utilities {
         .theme-light .filled.fx-crystal, body.bg-light .filled.fx-crystal {
             background: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(241, 245, 249, 0.85) 100%) !important;
             color: #0f172a !important;
+            --current-text: #0f172a;
             border: 1px solid rgba(203, 213, 225, 0.9) !important;
             box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08) !important;
         }
         .theme-light .filled.fx-neon, body.bg-light .filled.fx-neon {
             background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%) !important;
             color: #ffffff !important;
+            --current-text: #ffffff;
             border: 1px solid #38bdf8 !important;
             box-shadow: 0 6px 18px rgba(2, 132, 199, 0.35) !important;
         }
         .theme-light .filled.fx-aurora, body.bg-light .filled.fx-aurora {
             background: linear-gradient(135deg, #059669 0%, #2563eb 50%, #7c3aed 100%) !important;
             color: #ffffff !important;
+            --current-text: #ffffff;
             box-shadow: 0 6px 18px rgba(37, 99, 235, 0.35) !important;
         }
         .theme-light .filled.fx-flare, body.bg-light .filled.fx-flare {
             background: linear-gradient(135deg, #e11d48 0%, #ea580c 100%) !important;
             color: #ffffff !important;
+            --current-text: #ffffff;
             box-shadow: 0 6px 18px rgba(225, 29, 72, 0.35) !important;
         }
         .theme-light .filled.fx-aqua, body.bg-light .filled.fx-aqua {
             background: linear-gradient(135deg, #0891b2 0%, #0e7490 100%) !important;
             color: #ffffff !important;
+            --current-text: #ffffff;
             box-shadow: 0 6px 18px rgba(8, 145, 178, 0.35) !important;
         }
         .theme-light .filled.fx-cyber, body.bg-light .filled.fx-cyber {
             background: linear-gradient(135deg, #0284c7 0%, #7c3aed 100%) !important;
             color: #ffffff !important;
+            --current-text: #ffffff;
             box-shadow: 0 6px 18px rgba(124, 58, 237, 0.35) !important;
         }
         .theme-light .filled.fx-holo, body.bg-light .filled.fx-holo {
             background: linear-gradient(135deg, #db2777 0%, #7c3aed 100%) !important;
             color: #ffffff !important;
+            --current-text: #ffffff;
             box-shadow: 0 6px 18px rgba(219, 39, 119, 0.35) !important;
         }
         .theme-light .filled.fx-metal, body.bg-light .filled.fx-metal {
             background: linear-gradient(135deg, #475569 0%, #334155 100%) !important;
             color: #ffffff !important;
+            --current-text: #ffffff;
         }
+        }
+
+        /* Light: layered filled rule ले var(--current-text, var(--color-text)) प्रयोग गर्छ —
+           variant अनुसार text रंग नदिए light मा near-white text बाँकी रहन्थ्यो */
+        .theme-light .filled.primary, body.bg-light .filled.primary,
+        .theme-light .filled.secondary, body.bg-light .filled.secondary,
+        .theme-light .filled.danger, body.bg-light .filled.danger { --current-text: #ffffff; }
+        .theme-light .filled.success, body.bg-light .filled.success { --current-text: #022c22; }
+        .theme-light .filled.warning, body.bg-light .filled.warning { --current-text: #1c1917; }
+        /* हल्का light background भएका variant हरूले generic primary लाई पछि आएर जित्छन् */
+        .theme-light .filled.fx-crystal, body.bg-light .filled.fx-crystal,
+        .theme-light .filled.fx-glass, body.bg-light .filled.fx-glass,
+        .theme-light .filled.glass-wave, body.bg-light .filled.glass-wave { --current-text: #0f172a; }
 
         .card {
             border-radius: 20px !important;
@@ -326,11 +372,11 @@ class WebCSS {
             -webkit-backdrop-filter: blur(18px) !important;
         }
 
+        /* NOTE: display/justify-content यहाँ छैन — .filled/.outlined container मा पनि प्रयोग हुन्छन्,
+           !important layout ले space-between/flex-start लाई जितेर items जोड्थ्यो/center हुन्थ्यो।
+           Button हरूले आफ्नै flex/justify classes बोक्छन्; साधारण button text UA centering मै रहन्छ। */
         .filled {
             border-radius: 12px !important;
-            display: inline-flex !important;
-            align-items: center !important;
-            justify-content: center !important;
             font-weight: 700 !important;
             transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
             cursor: pointer !important;
@@ -383,9 +429,6 @@ class WebCSS {
         .outlined {
             background: transparent !important;
             border-radius: 12px !important;
-            display: inline-flex !important;
-            align-items: center !important;
-            justify-content: center !important;
             font-weight: 700 !important;
             cursor: pointer !important;
             transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
@@ -665,6 +708,22 @@ class WebCSS {
         .flex-grow { flex-grow: 1 !important; }
         .flex-shrink-0 { flex-shrink: 0 !important; }
 
+        /* Vertical rhythm utilities (Tailwind-compatible) — panel/card हरू बीचको gap.
+           यी static dolphin-css build मा छैनन् (space-y-2 / space-y-5 missing), जसले
+           section हरू टाँसिन्थे। Child-combinator आवश्यक हुने भएकाले inline style
+           बाट सम्भव छैन, त्यसैले core stylesheet मै राखिएको। */
+        .space-y-1 > * + * { margin-top: 4px; }
+        .space-y-2 > * + * { margin-top: 8px; }
+        .space-y-3 > * + * { margin-top: 12px; }
+        .space-y-4 > * + * { margin-top: 16px; }
+        .space-y-5 > * + * { margin-top: 20px; }
+        .space-y-6 > * + * { margin-top: 24px; }
+        .space-y-8 > * + * { margin-top: 32px; }
+        .space-y-10 > * + * { margin-top: 40px; }
+        .space-x-2 > * + * { margin-left: 8px; }
+        .space-x-3 > * + * { margin-left: 12px; }
+        .space-x-4 > * + * { margin-left: 16px; }
+
         /* Sticky Navbars, Headers, and Fixed Bars */
         .sticky-top, .sticky-header {
             position: sticky !important; top: 0 !important; z-index: 50 !important;
@@ -684,45 +743,103 @@ class WebCSS {
         /* 📱 ---- RESPONSIVE AUTO-LAYOUT BREAKPOINTS ---- */
         /* Small devices (phones, 640px and up) */
         @media (min-width: 640px) {
-            .sm\:flex-row { display: flex !important; flex-direction: row !important; }
-            .sm\:flex-col { display: flex !important; flex-direction: column !important; }
-            .sm\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-            .sm\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
-            .sm\:hidden { display: none !important; }
-            .sm\:block { display: block !important; }
-            .sm\:inline-block { display: inline-block !important; }
+            .sm\\:flex-row { display: flex !important; flex-direction: row !important; }
+            .sm\\:flex-col { display: flex !important; flex-direction: column !important; }
+            .sm\\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+            .sm\\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+            .sm\\:hidden { display: none !important; }
+            .sm\\:block { display: block !important; }
+            .sm\\:inline-block { display: inline-block !important; }
         }
 
         /* Medium devices (tablets, 768px and up) */
         @media (min-width: 768px) {
-            .md\:flex-row { display: flex !important; flex-direction: row !important; }
-            .md\:flex-col { display: flex !important; flex-direction: column !important; }
-            .md\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-            .md\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
-            .md\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
-            .md\:grid-cols-12 { grid-template-columns: repeat(12, minmax(0, 1fr)) !important; }
-            .md\:p-8 { padding: 32px !important; }
-            .md\:text-5xl { font-size: 48px !important; line-height: 1 !important; }
-            .md\:hidden { display: none !important; }
-            .md\:block { display: block !important; }
-            .md\:inline-flex { display: inline-flex !important; }
+            .md\\:flex-row { display: flex !important; flex-direction: row !important; }
+            .md\\:flex-col { display: flex !important; flex-direction: column !important; }
+            .md\\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+            .md\\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+            .md\\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+            .md\\:grid-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
+            .md\\:grid-cols-12 { grid-template-columns: repeat(12, minmax(0, 1fr)) !important; }
+            .md\\:col-span-2 { grid-column: span 2 / span 2 !important; }
+            .md\\:p-8 { padding: 32px !important; }
+            .md\\:text-5xl { font-size: 48px !important; line-height: 1 !important; }
+            .md\\:hidden { display: none !important; }
+            .md\\:block { display: block !important; }
+            .md\\:inline-flex { display: inline-flex !important; }
         }
 
         /* Large devices (desktops, 1024px and up) */
         @media (min-width: 1024px) {
-            .lg\:flex-row { display: flex !important; flex-direction: row !important; }
-            .lg\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
-            .lg\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
-            .lg\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
-            .lg\:grid-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
-            .lg\:block { display: block !important; }
-            .lg\:hidden { display: none !important; }
+            .lg\\:flex-row { display: flex !important; flex-direction: row !important; }
+            .lg\\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+            .lg\\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+            .lg\\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+            .lg\\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+            .lg\\:grid-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
+            .lg\\:block { display: block !important; }
+            .lg\\:hidden { display: none !important; }
+        }
+
+        /* Shared Panel HMI Tokens (Web <-> Android Stereo Parity) */
+        .panel-widget {
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid #1e293b;
+            border-radius: 14px;
+            padding: 14px;
+            color: #f8fafc;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .pw-hdr { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+        .panel-gauge .pw-hdr { flex-wrap: nowrap; }
+        .pw-hdr-left { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+        .pw-hdr-right { display: flex; align-items: center; gap: 4px; }
+        .pw-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .pw-pill {
+            font-size: 10px; font-weight: 700; font-family: ui-monospace, monospace;
+            padding: 3px 9px; border-radius: 9999px; background: #0f172a;
+            color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); cursor: pointer;
+        }
+        .pw-pill.active, .pw-pill:hover { background: rgba(14, 165, 233, 0.22); border-color: #38bdf8; color: #ffffff; }
+        .pw-legends { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+        .pw-legend {
+            display: inline-flex; align-items: center; gap: 5px; font-size: 11px;
+            color: #cbd5e1; background: transparent; border: none; padding: 2px 4px; cursor: pointer;
+        }
+        .pw-legend:hover { color: #ffffff; }
+        .pw-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+        .pw-foot { font-size: 11px; font-family: ui-monospace, monospace; color: #38bdf8; padding-top: 2px; }
+        .panel-badge {
+            display: inline-block; padding: 2px 8px; border-radius: 9999px;
+            font-size: 10px; font-weight: 700; color: #ffffff; font-family: ui-monospace, monospace;
+        }
+        @keyframes danpheFlowDash { to { stroke-dashoffset: -34; } }
+        .pf-edge { animation: danpheFlowDash 1.1s linear infinite; }
+        .panel-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .panel-table th { color: #94a3b8; border-bottom: 1px solid #334155; font-weight: 600; min-height: 44px; }
+        .panel-table td { border-bottom: 1px solid #1e293b; }
+        .panel-chip {
+            min-height: 40px; padding: 6px 14px; border-radius: 9999px;
+            background: #1e293b; color: #cbd5e1; border: 1px solid #334155; cursor: pointer;
+        }
+        .panel-chip.active { background: #10b981; color: #ffffff; border-color: #10b981; }
+        @media (max-width: 1024px) and (max-height: 640px) {
+            button, .btn, .panel-chip, input, select { min-height: 44px; }
         }
 
         /* Extra large devices (large desktops, 1280px and up) */
         @media (min-width: 1280px) {
-            .xl\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
-            .xl\:grid-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
+            .xl\\:flex-row { display: flex !important; flex-direction: row !important; }
+            .xl\\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+            .xl\\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+            .xl\\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+            .xl\\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+            .xl\\:grid-cols-6 { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
+            .xl\\:col-span-2 { grid-column: span 2 / span 2 !important; }
+            .xl\\:block { display: block !important; }
+            .xl\\:hidden { display: none !important; }
         }
         `;
     }

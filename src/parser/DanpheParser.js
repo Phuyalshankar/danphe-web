@@ -204,14 +204,17 @@ class DanpheParser {
   }
 
   /**
-   * Parses: reg form:: name, email, phone;
+   * Parses: reg form:: name, email, phone; OR reg form { name, email, phone }
    */
   parseRegisterDeclaration() {
     const regToken = this.next(); // consume 'reg' or 'register'
     const nameToken = this.expect(TokenType.IDENTIFIER);
     const formId = nameToken.value;
 
-    this.expect(TokenType.COLONCOLON); // consume '::'
+    const isBrace = Boolean(this.match(TokenType.LBRACE));
+    if (!isBrace) {
+      this.expect(TokenType.COLONCOLON); // consume '::'
+    }
 
     const fields = [];
     while (this.peek().type === TokenType.IDENTIFIER) {
@@ -223,6 +226,9 @@ class DanpheParser {
       }
     }
 
+    if (isBrace) {
+      this.match(TokenType.RBRACE);
+    }
     this.match(TokenType.SEMICOLON);
 
     return new RegisterDeclarationNode(formId, fields, {
