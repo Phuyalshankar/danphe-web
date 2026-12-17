@@ -123,8 +123,15 @@ async function cmdLvgl(args = []) {
 
     const runArgs = headless ? ['--headless', result.dolpPath] : [result.dolpPath];
     const runEnv = { ...process.env };
-    if (!runEnv.DANPHE_SSE_URL && config.telemetryUrl) {
-        runEnv.DANPHE_SSE_URL = String(config.telemetryUrl).replace(/\/+$/, '') + '/sse';
+    if (config.telemetryUrl) {
+        const sseUrl = String(config.telemetryUrl).replace(/\/+$/, '') + '/sse';
+        if (!runEnv.DANPHE_SSE_URL) runEnv.DANPHE_SSE_URL = sseUrl;
+        const telLines = ['sse=' + sseUrl];
+        try {
+            const pNum = parseInt(new URL(sseUrl).port, 10);
+            if (pNum > 0 && pNum < 65535) telLines.push('relay=' + (pNum + 1));
+        } catch (_) {}
+        fs.writeFileSync(path.join(path.dirname(result.dolpPath), 'telemetry.cfg'), telLines.join('\n') + '\n', 'utf8');
     }
     const runRes = spawnSync(exePath, runArgs, {
         cwd: path.dirname(entryPath),
