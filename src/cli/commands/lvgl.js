@@ -79,6 +79,7 @@ async function cmdLvgl(args = []) {
     const cwd = process.cwd();
     const forceBuild = args.includes('--build');
     const headless = args.includes('--headless');
+    const useLvgl = args.includes('--lvgl');
     const forceRun = args.includes('--run');
     const entryArg = args.find(a => a && !a.startsWith('-'));
 
@@ -121,7 +122,7 @@ async function cmdLvgl(args = []) {
         return result;
     }
 
-    const runArgs = headless ? ['--headless', result.dolpPath] : [result.dolpPath];
+    const runArgs = headless ? ['--headless', result.dolpPath] : (useLvgl ? ['--lvgl', result.dolpPath] : [result.dolpPath]);
     const runEnv = { ...process.env };
     if (config.telemetryUrl) {
         const sseUrl = String(config.telemetryUrl).replace(/\/+$/, '') + '/sse';
