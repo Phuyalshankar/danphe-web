@@ -1,6 +1,7 @@
 'use strict';
 
 const TitanLogicCompiler = require('../compiler/TitanLogicCompiler');
+const TitanPatro = require('../core/TitanPatro');
 
 let svgIdSeq = 0;
 
@@ -530,7 +531,13 @@ function renderSchemaForm(props, extraStyle, escapeFn) {
         const name = p[0] || `field_${idx}`;
         const type = (p[1] || 'text').toLowerCase();
         const label = p[2] || name;
-        const def = p[3] || '';
+        const rawDef = p[3] || '';
+        let def = rawDef;
+        let bsAttr = '';
+        if (rawDef === '$BS_TODAY') { def = TitanPatro.aja().isoBs; bsAttr = ' data-bs-default="today"'; }
+        else if (rawDef === '$BS_MONTH') { def = TitanPatro.aja().bsMonthStr; bsAttr = ' data-bs-default="month"'; }
+        else if (rawDef === '$BS_MONTH_NAME') { def = TitanPatro.aja().bsMonthNameEn; bsAttr = ' data-bs-default="month-name"'; }
+        else if (rawDef === '$BS_YEAR') { def = String(TitanPatro.aja().year); bsAttr = ' data-bs-default="year"'; }
         const opts = p[4] ? p[4].split('|') : [];
         let ctrl = '';
         if (type === 'select' || type === 'dropdown') {
@@ -541,7 +548,7 @@ function renderSchemaForm(props, extraStyle, escapeFn) {
             ctrl = `<input type="password" name="${esc(name)}" value="${esc(def)}" style="min-height:44px;background:var(--pw-input-bg,rgba(15,23,42,0.85));color:var(--pw-input-fg,#f8fafc);border:1px solid var(--pw-input-bd,rgba(148,163,184,0.32));border-radius:8px;padding:6px 10px;"/>`;
         } else {
             const inpType = (type === 'number' || type === 'int' || type === 'float') ? 'number' : 'text';
-            ctrl = `<input type="${inpType}" name="${esc(name)}" value="${esc(def)}" style="min-height:44px;background:var(--pw-input-bg,rgba(15,23,42,0.85));color:var(--pw-input-fg,#f8fafc);border:1px solid var(--pw-input-bd,rgba(148,163,184,0.32));border-radius:8px;padding:6px 10px;"/>`;
+            ctrl = `<input type="${inpType}" name="${esc(name)}" value="${esc(def)}"${bsAttr} style="min-height:44px;background:var(--pw-input-bg,rgba(15,23,42,0.85));color:var(--pw-input-fg,#f8fafc);border:1px solid var(--pw-input-bd,rgba(148,163,184,0.32));border-radius:8px;padding:6px 10px;"/>`;
         }
         return `<label style="display:flex;flex-direction:column;gap:4px;margin-bottom:8px;font-size:12px;color:var(--pw-label-fg,#94a3b8);"><span>${esc(label)}</span>${ctrl}</label>`;
     }).join('');

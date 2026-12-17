@@ -8,6 +8,7 @@ const PanelWebWidgets = require('./PanelWebWidgets');
 const WebStateEngine = require('./WebStateEngine');
 const WebMultimedia = require('./WebMultimedia');
 const WebNavigation = require('./WebNavigation');
+const WebResilienceRuntime = require('./WebResilienceRuntime');
 
 let titanDomBundle = '';
 try {
@@ -1056,6 +1057,7 @@ class DolphinWebEngine {
 
         ${WebNavigation.getClientScript()}
         ${WebMultimedia.getClientScript()}
+        ${WebResilienceRuntime.getClientScript()}
 
                 // ⚡ TITAN-BUS MICRO ENGINE CLIENT (window.TitanBus & window.TitanBusClient)
         // Provides 0ms in-memory reactivity and immediate 6-byte SISO packet bridge to DevServer
@@ -1571,6 +1573,9 @@ class DolphinWebEngine {
             appCont.classList.add('min-h-screen', 'w-full');
           }
 
+          try { if (window.__danphePatro) window.__danphePatro.hydrateDefaults(); } catch (_) {}
+          try { if (window.__danpheI18n) window.__danpheI18n.apply(); } catch (_) {}
+
           // 🔤 Font Awesome on demand — engine renders unknown icon names as fa-solid classes.
           // Inject the stylesheet only when such a fallback element actually exists, so apps that
           // use only built-in inline-SVG icons make zero third-party requests.
@@ -1651,12 +1656,14 @@ class DolphinWebEngine {
               }
             }
           });
+          try { if (typeof window.__danpheAfterUpdateDOM === 'function') window.__danpheAfterUpdateDOM(); } catch (_) {}
         }
 
         // Live input binding for forms, carrier slots, and registers
         document.addEventListener('input', function(e) {
           var el = e.target;
           if (!el) return;
+          if (el.hasAttribute && el.hasAttribute('data-bs-default')) el.setAttribute('data-user-edited', '1');
           var key = el.getAttribute('data-state-key') || el.getAttribute('name');
           var rxAttr = el.getAttribute('data-rx') || el.getAttribute('rx');
           var slotAttr = el.getAttribute('slot') || el.getAttribute('data-slot');

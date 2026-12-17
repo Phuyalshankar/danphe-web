@@ -69,10 +69,17 @@ function fromAD(year, month, day, hour = -1, min = -1, sec = -1) {
   if (vaarIndex < 0) vaarIndex += 7;
 
   const formatted = `${nepali(bsYear)} ${mNp} ${nepali(bsDay)}, ${DAYS_NP[vaarIndex]}`;
+  const pad2 = (n) => (n < 10 ? '0' + n : String(n));
+  const isoBs = `${bsYear}-${pad2(bsMonth)}-${pad2(bsDay)}`;
+  const bsMonthStr = `${bsYear}-${pad2(bsMonth)}`;
+  const bsMonthNameEn = `${bsYear}-${mEn}`;
   const res = {
     year: bsYear,
     month: bsMonth,
     day: bsDay,
+    isoBs,
+    bsMonthStr,
+    bsMonthNameEn,
     monthName: mNp,
     monthNameEn: mEn,
     dayName: DAYS_EN[vaarIndex],
@@ -112,6 +119,10 @@ function bar() { return aja().bar; }
 function samaya() { return aja().samaya; }
 function mahina() { return aja().mahina; }
 function barsa() { return aja().barsa; }
+function monthDays(bsYear, bsMonth) {
+  const arr = COMPACT_BS_DAYS[Number(bsYear)] || [31,31,32,31,31,30,30,30,29,30,29,30];
+  return arr[(Number(bsMonth) - 1) | 0] || 30;
+}
 
 const Patro = {
   aja,
@@ -123,7 +134,13 @@ const Patro = {
   mahina,
   barsa,
   nepali,
-  fromAD
+  fromAD,
+  monthDays,
+  COMPACT_BS_DAYS,
+  MONTHS_NP,
+  MONTHS_EN,
+  DAYS_NP,
+  DAYS_EN
 };
 
 const TitanPatro = Patro;
