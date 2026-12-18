@@ -386,6 +386,25 @@ class TitanJSXCompiler {
         const str = String(identifier).trim();
         if (str.length === 0) return null;
 
+        // Direct numeric / hex register literal support (e.g. rx={1793} or rx="0x0701")
+        if (str.startsWith('0x') || str.startsWith('0X')) {
+            let validHex = str.length > 2;
+            for (let i = 2; i < str.length; i++) {
+                const c = str.charCodeAt(i);
+                if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102))) {
+                    validHex = false; break;
+                }
+            }
+            if (validHex) return { reg: parseInt(str, 16), slot: 0 };
+        } else {
+            let allDigits = true;
+            for (let i = 0; i < str.length; i++) {
+                const c = str.charCodeAt(i);
+                if (c < 48 || c > 57) { allDigits = false; break; }
+            }
+            if (allDigits) return { reg: parseInt(str, 10), slot: 0 };
+        }
+
         if (this.declaredRegisters[str]) return this.declaredRegisters[str];
         if (str.includes('::')) {
             const dotAlias = str.split('::').join('.');
