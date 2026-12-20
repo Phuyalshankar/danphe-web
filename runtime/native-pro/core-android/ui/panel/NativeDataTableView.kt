@@ -20,13 +20,15 @@ import org.danphe.nativepro.bus.TitanBus
 import org.danphe.nativepro.bus.TitanSisoWire
 import org.danphe.nativepro.drivers.HttpDriver
 import org.danphe.nativepro.drivers.TitanCppDiskBridge
+import org.danphe.nativepro.ui.BulkSelectionManager
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * NativeDataTableView.kt (Opcode 0x5A <data-table>)
  * Pure Android EditText Search + Filter Chips + Sortable Column Headers + RecyclerView.
  * Zero WebView, zero JSON, >= 44dp touch targets.
  */
-class NativeDataTableView(context: Context) : LinearLayout(context) {
+class NativeDataTableView(context: Context) : LinearLayout(context), BulkSelectionManager.BulkListTarget {
 
     data class ColDef(val key: String, val label: String, val align: String, val pill: Boolean)
     data class RowEntry(val cells: List<String>, val raw: Map<String, String>)
@@ -396,10 +398,32 @@ class NativeDataTableView(context: Context) : LinearLayout(context) {
             val evenBg = org.danphe.nativepro.layout.DolphinThemeEngine.panelBgColor()
             val oddBg = org.danphe.nativepro.layout.DolphinThemeEngine.panelAltRowBgColor()
             holder.rowLayout.setBackgroundColor(if (position % 2 == 0) evenBg else oddBg)
+            val selected = BulkSelectionManager.isSelected(position)
+            holder.rowLayout.alpha = if (selected) 0.90f else 1.0f
+            BulkSelectionManager.applySelectionTick(holder.rowLayout, selected)
+            holder.rowLayout.setOnLongClickListener {
+                val pos = holder.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    BulkSelectionManager.onTargetLongPressed(this@NativeDataTableView, pos)
+                }
+                true
+            }
             if (crudEnabled && entityName.isNotEmpty() && httpDriverRef != null) {
-                holder.rowLayout.setOnClickListener { openRowCrudDialog(entry) }
+                holder.rowLayout.setOnClickListener {
+                    val pos = holder.bindingAdapterPosition
+                    if (BulkSelectionManager.isSelectionMode && pos != RecyclerView.NO_POSITION) {
+                        BulkSelectionManager.toggleSelection(pos)
+                    } else {
+                        openRowCrudDialog(entry)
+                    }
+                }
             } else {
-                holder.rowLayout.setOnClickListener(null)
+                holder.rowLayout.setOnClickListener {
+                    val pos = holder.bindingAdapterPosition
+                    if (BulkSelectionManager.isSelectionMode && pos != RecyclerView.NO_POSITION) {
+                        BulkSelectionManager.toggleSelection(pos)
+                    }
+                }
             }
             holder.cells.forEachIndexed { idx, tv ->
                 val txt = rowData.getOrNull(idx) ?: ""
@@ -490,6 +514,77 @@ class NativeDataTableView(context: Context) : LinearLayout(context) {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    override fun bulkItemCount(): Int = visibleRows.size
+
+    override fun bulkNotifyAll() {
+        adapter.notifyDataSetChanged()
+    }
+
+    override fun bulkNotifyItem(position: Int) {
+        if (position in 0 until visibleRows.size) adapter.notifyItemChanged(position)
+    }
+
+    override fun bulkExportSummary(positions: List<Int>): String {
+        val sb = StringBuilder()
+        for (pos in positions) {
+            val row = visibleRows.getOrNull(pos) ?: continue
+            if (sb.isNotEmpty()) sb.append('\n')
+            sb.append(row.cells.joinToString(" | "))
+        }
+        return sb.toString()
+    }
+
+    override fun bulkDeletePositions(sortedDesc: List<Int>, onDone: (deletedCount: Int) -> Unit) {
+        val drv = httpDriverRef
+        val ent = entityName
+        val targets = sortedDesc.mapNotNull { pos -> visibleRows.getOrNull(pos)?.let { pos to it } }
+        if (targets.isEmpty()) {
+            onDone(0)
+            return
+        }
+        if (drv != null && ent.isNotBlank()) {
+            val remaining = AtomicInteger(targets.size)
+            val deleted = AtomicInteger(0)
+            for ((_, entry) in targets) {
+                val docId = entry.raw["id"]?.trim().orEmpty()
+                if (docId.isEmpty()) {
+                    if (remaining.decrementAndGet() == 0) post { onDone(deleted.get()) }
+                    continue
+                }
+                val sisoReq = TitanSisoWire.encodeSisoEntityRequest("delete", ent, docId = docId)
+                drv.executeSiso(sisoReq) { code, _ ->
+                    if (code in 200..299) {
+                        deleted.incrementAndGet()
+                        post {
+                            allRows.remove(entry)
+                            visibleRows.remove(entry)
+                        }
+                    }
+                    if (remaining.decrementAndGet() == 0) {
+                        post {
+                            val stamp = android.os.SystemClock.uptimeMillis().toString()
+                            TitanBus.txKey(0, "siso_mutated:$ent", stamp)
+                            TitanBus.txKey(0, "data_refresh", stamp)
+                            adapter.notifyDataSetChanged()
+                            onDone(deleted.get())
+                        }
+                    }
+                }
+            }
+            return
+        }
+        var localDeleted = 0
+        for ((pos, entry) in targets) {
+            if (pos in 0 until visibleRows.size) {
+                visibleRows.removeAt(pos)
+                allRows.remove(entry)
+                localDeleted++
+            }
+        }
+        adapter.notifyDataSetChanged()
+        onDone(localDeleted)
     }
 
     fun release() { subBag.clear() }

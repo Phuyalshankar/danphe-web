@@ -283,9 +283,41 @@ object ShellChromeHelper {
                 if (op == "camera") TitanBus.tx(RegSymbols.INTENT_MEDIA_PICKER, 1, 1)
                 else TitanBus.txString(RegSymbols.INTENT_MEDIA_PICKER, 3, "image/*")
             }
-            "save", "create", "update", "add" -> TitanMetaLoader.handleFormDbAction(context, "db:save", reg, formSlotsByReg)
+            "add" -> {
+                if (!TitanListAdapter.appendDefaultRow(reg)) {
+                    TitanMetaLoader.handleFormDbAction(context, "db:save", reg, formSlotsByReg)
+                    TitanListAdapter.showFront(cardViewsByReg[reg])
+                }
+            }
+            "save", "create", "update" -> {
+                TitanMetaLoader.handleFormDbAction(context, "db:save", reg, formSlotsByReg)
+                TitanListAdapter.showFront(cardViewsByReg[reg])
+            }
             "mirror", "read" -> TitanMetaLoader.handleFormDbAction(context, "db:get", reg, formSlotsByReg)
-            "delete" -> TitanMetaLoader.handleFormDbAction(context, "db:delete", reg, formSlotsByReg)
+            "delete" -> {
+                val doDelete = {
+                    TitanMetaLoader.handleFormDbAction(context, "db:delete", reg, formSlotsByReg)
+                    if (TitanCppDiskBridge.isAvailable()) {
+                        if (TitanCppDiskBridge.nativeGetRowCount(reg) > 0) TitanCppDiskBridge.nativeClearRows(reg)
+                        TitanCppDiskBridge.nativeDeleteKV("reg_$reg")
+                    }
+                    TitanBus.tx(reg, 44, RegSymbols.TARGET_DELETE)
+                    cardViewsByReg[reg]?.let { card ->
+                        TitanListAdapter.resetToFront(card)
+                        card.visibility = View.GONE
+                    }
+                }
+                if (context is android.app.Activity && !context.isFinishing && !context.isDestroyed) {
+                    android.app.AlertDialog.Builder(context)
+                        .setTitle("Confirm Delete")
+                        .setMessage("Delete this item?")
+                        .setPositiveButton("Delete") { _, _ -> doDelete() }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                } else {
+                    doDelete()
+                }
+            }
         }
     }
 

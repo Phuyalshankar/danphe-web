@@ -448,7 +448,7 @@ class MainActivity : AppCompatActivity() {
                             val rxReg = if (meta.targetReg > 0) meta.targetReg else header.regAddress
                             val rxSlot = meta.targetSlot
                             if (rxReg > 0) {
-                                view.setTag(0x7F000045, (rxReg shl 8) or rxSlot)
+                                if (meta.targetReg > 0) { view.setTag(0x7F000045, (rxReg shl 8) or rxSlot); if (rxSlot > 0) formSlotsByReg.getOrPut(rxReg) { mutableSetOf() }.add(rxSlot) }
                                 TitanBus.rxSticky(rxReg, rxSlot) { value ->
                                     view.post {
                                         view.text = TitanMetaLoader.formatRegisterValue(rxReg, rxSlot, value)
@@ -532,7 +532,9 @@ class MainActivity : AppCompatActivity() {
                 val isGestureOnly = meta != null && meta.action.startsWith("gesture:")
                 if (meta != null && (meta.action.contains("can:") || meta.action.contains("roles:"))) org.danphe.nativepro.ui.CapabilityGateHelper.register(view, meta.action, meta.isHidden != 0)
                 val isCapOnly = meta != null && (meta.action.startsWith("can:") || meta.action.startsWith("roles:")) && meta.targetReg == 0 && !meta.action.contains("tx:") && !meta.action.startsWith("post:") && !meta.action.startsWith("fetch:")
-                if (meta != null && view !is EditText && !isPageContainer && !isKeyDisplay && !isCapOnly && header.opcode != 0x32 && header.opcode != 0x36 && stack.peek()?.header?.opcode != 0x20 && (meta.targetReg > 0 || meta.action.isNotEmpty())) {
+                // Pure RX mirror (`<span rx={u.name}>`, no action/val) is read-only: clicking it fired tx(reg,slot,1) → text "1"
+                val isRxDisplayOnly = meta != null && meta.action.isEmpty() && meta.targetVal == -1 && header.opcode != 0x20 && header.opcode != 0x27 && view !is android.widget.Button
+                if (meta != null && view !is EditText && !isPageContainer && !isKeyDisplay && !isCapOnly && !isRxDisplayOnly && header.opcode != 0x32 && header.opcode != 0x36 && stack.peek()?.header?.opcode != 0x20 && (meta.targetReg > 0 || meta.action.isNotEmpty())) {
                     if (!isGestureOnly && header.opcode != 0x37) {
                         view.isClickable = true
                         view.isFocusable = true
@@ -800,10 +802,10 @@ class MainActivity : AppCompatActivity() {
                                 view.getChildAt(1).visibility = View.GONE
                             }
                         }
-                        TitanBus.rx(cReg, 44) { op ->
-                            if (op == RegSymbols.TARGET_FLIP) {
-                                view.post { TitanListAdapter.flipCard(view, autoEditableBack = true) }
-                            }
+                        TitanBus.bindOnce("flip:$cReg", cReg, 44) { op ->
+                            if (op != RegSymbols.TARGET_FLIP) return@bindOnce
+                            val doFlip = { TitanListAdapter.flipCard(view, autoEditableBack = header.opcode == 0x36) }
+                            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) doFlip() else view.post(doFlip)
                         }
                     }
                 }

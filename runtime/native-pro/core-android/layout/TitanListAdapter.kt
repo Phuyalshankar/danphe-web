@@ -1,6 +1,9 @@
 package org.danphe.nativepro.layout
 
+import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
+import java.lang.ref.WeakReference
 import android.graphics.Color
 import android.graphics.Typeface
 import android.util.TypedValue
@@ -57,7 +60,34 @@ class TitanListAdapter(
     private var itemCountCached: Int = 0
 
     init {
+        if (listReg > 0) listAdaptersByReg[listReg] = WeakReference(this)
         refreshCountOnly()
+    }
+
+    fun appendDefaultRow(): Boolean {
+        if (!TitanCppDiskBridge.isAvailable() || listReg <= 0) return false
+        val defaults = LinkedHashMap<String, String>()
+        for (m in templateMetas) {
+            if (m == null) continue
+            val k = when {
+                m.action.startsWith("key:") -> m.action.substring(4).trim()
+                m.action.startsWith("rx:") -> m.action.substring(3).trim()
+                else -> ""
+            }
+            if (k.isNotEmpty() && !defaults.containsKey(k)) {
+                defaults[k] = m.text
+            }
+        }
+        val pairs = ArrayList<String>(defaults.size + 1)
+        val nextNum = itemCountCached + 1
+        pairs.add("id\u001F${System.currentTimeMillis()}_$nextNum")
+        for ((k, v) in defaults) {
+            pairs.add("$k\u001F$v")
+        }
+        if (pairs.size == 1) pairs.add("name\u001FItem $nextNum")
+        val ok = TitanCppDiskBridge.nativeAppendRowFields(listReg, pairs.toTypedArray())
+        if (ok) refreshFromDisk()
+        return ok
     }
 
     fun refreshCountOnly() {
@@ -90,10 +120,10 @@ class TitanListAdapter(
             val v = viewFactory.createView(h)
 
             // Template views bypass MainActivity's A11yBinder pass; give
-            // buttons the same 48dp minimum touch target so taps land reliably.
+            // wrap-sized buttons a 48dp touch target without bloating fixed w-7 h-7 icons.
             if (h.opcode == 0x20) {
-                v.minimumWidth = viewFactory.dp(48)
-                v.minimumHeight = viewFactory.dp(48)
+                if (h.width == ComponentHeader24.WRAP_CONTENT) v.minimumWidth = viewFactory.dp(44)
+                if (h.height == ComponentHeader24.WRAP_CONTENT) v.minimumHeight = viewFactory.dp(34)
             }
 
             if (firstCard == null && h.opcode == 0x36 && v is ViewGroup) {
@@ -104,19 +134,38 @@ class TitanListAdapter(
                 v.scaleType = ImageView.ScaleType.FIT_CENTER
                 v.adjustViewBounds = true
             } else if (v is TextView && m != null) {
-                if (m.fontSizeSp > 0) v.setTextSize(TypedValue.COMPLEX_UNIT_SP, m.fontSizeSp.toFloat())
-                v.setTextColor(
-                    if (m.textColorId > 0) viewFactory.resolvePaletteColor(m.textColorId, m.textShade)
-                    else Color.WHITE
-                )
-                if (m.fontWeight > 0) v.typeface = Typeface.DEFAULT_BOLD
-                if (m.textAlign == 1) v.gravity = Gravity.CENTER
-                else if (m.textAlign == 2) v.gravity = Gravity.END
-                if (v is EditText) v.hint = m.text else if (m.text.isNotEmpty()) v.text = m.text
+                val tTrim = m.text.trim()
+                val looksLikeSvgPath = tTrim.length > 2 && (tTrim[0] == 'M' || tTrim[0] == 'm') && (tTrim[1] == ' ' || tTrim[1] == '-' || tTrim[1] in '0'..'9')
+                if (h.opcode == 0x23 || looksLikeSvgPath) {
+                    val tint = if (m.textColorId > 0) viewFactory.resolvePaletteColor(m.textColorId, m.textShade) else Color.WHITE
+                    val sizePx = if (h.width in 1..0xFFFD && h.height in 1..0xFFFD) Math.min(viewFactory.dp(h.width), viewFactory.dp(h.height)) else if (m.fontSizeSp > 0) viewFactory.dp(m.fontSizeSp + 6) else viewFactory.dp(20)
+                    val iconDrawable = DanpheIconEngine.getIconDrawable(context, m.text, tint, sizePx)
+                    if (iconDrawable != null) {
+                        v.text = ""
+                        v.setCompoundDrawablesWithIntrinsicBounds(iconDrawable, null, null, null)
+                        v.gravity = Gravity.CENTER
+                    } else {
+                        v.text = HtmlTagMatcher.resolveIconOrText(m.text)
+                    }
+                } else {
+                    if (m.fontSizeSp > 0) v.setTextSize(TypedValue.COMPLEX_UNIT_SP, m.fontSizeSp.toFloat())
+                    v.setTextColor(
+                        if (m.textColorId > 0) viewFactory.resolvePaletteColor(m.textColorId, m.textShade)
+                        else Color.WHITE
+                    )
+                    if (m.fontWeight > 0) v.typeface = Typeface.DEFAULT_BOLD
+                    if (m.textAlign == 1) v.gravity = Gravity.CENTER
+                    else if (m.textAlign == 2) v.gravity = Gravity.END
+                    if (v is EditText) v.hint = m.text else if (m.text.isNotEmpty()) v.text = m.text
+                }
             }
 
-            if (m != null && (m.action.startsWith("key:") || m.targetSlot > 0 || m.action.startsWith("card:"))) {
-                val keyName = if (m.action.startsWith("key:")) m.action.substring(4).trim() else ""
+            if (m != null && (m.action.startsWith("key:") || m.action.startsWith("rx:") || m.targetSlot > 0 || m.action.startsWith("card:"))) {
+                val keyName = when {
+                    m.action.startsWith("key:") -> m.action.substring(4).trim()
+                    m.action.startsWith("rx:") -> m.action.substring(3).trim()
+                    else -> ""
+                }
                 bindings.add(BoundView(v, keyName, m.targetSlot, m.action))
             }
 
@@ -137,6 +186,12 @@ class TitanListAdapter(
                                 lp.topMargin = Math.max(lp.topMargin, viewFactory.dp(p.header.gap))
                             }
                         }
+                        if (pv.orientation == LinearLayout.HORIZONTAL && h.flex > 0 && h.width == ComponentHeader24.WRAP_CONTENT) {
+                            lp.width = 0
+                            lp.weight = h.flex.toFloat()
+                        } else if (pv.orientation == LinearLayout.VERTICAL && (h.width == ComponentHeader24.MATCH_PARENT || h.flex > 0)) {
+                            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                        }
                         v.layoutParams = lp
                     }
                     pv.addView(v)
@@ -151,7 +206,7 @@ class TitanListAdapter(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
-                rootLp.bottomMargin = viewFactory.dp(10)
+                rootLp.setMargins(viewFactory.dp(4), 0, viewFactory.dp(4), viewFactory.dp(8))
                 v.layoutParams = rootLp
             }
 
@@ -166,8 +221,9 @@ class TitanListAdapter(
 
     override fun onBindViewHolder(holder: CardVH, position: Int) {
         if (holder.isEditable) toggleEditable(holder)
-        if (itemCountCached <= 0) return
-        val raw = if (TitanCppDiskBridge.isAvailable()) {
+        // Always start every (re)bound card (including empty-DB template placeholder) on its front face.
+        resetToFront(holder.cardRoot)
+        val raw = if (itemCountCached > 0 && TitanCppDiskBridge.isAvailable()) {
             TitanCppDiskBridge.nativeGetRowFields(listReg, position)
         } else emptyArray()
 
@@ -185,9 +241,10 @@ class TitanListAdapter(
         holder.itemId = map["id"] ?: ""
 
         val selected = BulkSelectionManager.isSelected(position)
-        holder.itemView.alpha = if (selected) 0.72f else 1.0f
-        holder.itemView.scaleX = if (selected) 0.97f else 1.0f
-        holder.itemView.scaleY = if (selected) 0.97f else 1.0f
+        holder.itemView.alpha = if (selected) 0.90f else 1.0f
+        holder.itemView.scaleX = if (selected) 0.98f else 1.0f
+        holder.itemView.scaleY = if (selected) 0.98f else 1.0f
+        BulkSelectionManager.applySelectionTick(holder.itemView, selected)
         holder.itemView.setOnLongClickListener {
             val pos = holder.bindingAdapterPosition
             if (pos != RecyclerView.NO_POSITION) {
@@ -206,12 +263,9 @@ class TitanListAdapter(
 
         for (b in holder.bindings) {
             if (b.action.startsWith("card:flip:")) {
-                holder.cardRoot?.let { c ->
-                    if (c.childCount >= 2 && c.tag != "flipped") {
-                        c.getChildAt(0).visibility = View.VISIBLE
-                        c.getChildAt(1).visibility = View.GONE
-                    }
-                }
+                // Every (re)bind starts on the front face: after save/add/delete the
+                // adapter rebinds, so a finished CRUD action always returns to front.
+                resetToFront(holder.cardRoot)
                 b.view.setOnClickListener {
                     if (BulkSelectionManager.isAuthorizedForAction(b.action)) {
                         flipCard(holder.cardRoot, onBackShown = { makeHolderBackEditable(holder) })
@@ -241,14 +295,7 @@ class TitanListAdapter(
             if (b.action.startsWith("card:add:")) {
                 b.view.setOnClickListener {
                     if (!BulkSelectionManager.isAuthorizedForAction(b.action)) return@setOnClickListener
-                    if (TitanCppDiskBridge.isAvailable()) {
-                        TitanCppDiskBridge.nativeIngestJsonToRows(
-                            "[{\"albumId\":1,\"id\":0,\"title\":\"New Card Item\",\"url\":\"\",\"thumbnailUrl\":\"\"}]",
-                            listReg,
-                            true
-                        )
-                        refreshFromDisk()
-                    }
+                    appendDefaultRow()
                 }
                 continue
             }
@@ -271,16 +318,31 @@ class TitanListAdapter(
             if (b.action.startsWith("card:delete:")) {
                 b.view.setOnClickListener {
                     if (!BulkSelectionManager.isAuthorizedForAction(b.action)) return@setOnClickListener
-                    val pos = holder.bindingAdapterPosition
-                    if (pos != RecyclerView.NO_POSITION && TitanCppDiskBridge.nativeDeleteRow(listReg, pos)) {
-                        itemCountCached = (itemCountCached - 1).coerceAtLeast(0)
-                        notifyItemRemoved(pos)
-                        HttpDriver.syncDelete(listReg, holder.itemId)
+                    val doDelete = {
+                        val pos = holder.bindingAdapterPosition
+                        if (pos != RecyclerView.NO_POSITION) {
+                            if (itemCountCached > 0 && TitanCppDiskBridge.nativeDeleteRow(listReg, pos)) {
+                                itemCountCached = (itemCountCached - 1).coerceAtLeast(0)
+                                resetToFront(holder.cardRoot)
+                                if (itemCountCached > 0) notifyItemRemoved(pos) else notifyDataSetChanged()
+                                HttpDriver.syncDelete(listReg, holder.itemId)
+                            }
+                        }
+                    }
+                    if (context is Activity && !context.isFinishing && !context.isDestroyed) {
+                        AlertDialog.Builder(context)
+                            .setTitle("Confirm Delete")
+                            .setMessage("Delete this item?")
+                            .setPositiveButton("Delete") { _, _ -> doDelete() }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    } else {
+                        doDelete()
                     }
                 }
                 continue
             }
-            if (b.action.isNotEmpty() && !b.action.startsWith("key:") && !b.action.startsWith("card:") && !b.action.startsWith("row:") && !b.action.startsWith("video:")) {
+            if (b.action.isNotEmpty() && !b.action.startsWith("key:") && !b.action.startsWith("rx:") && !b.action.startsWith("card:") && !b.action.startsWith("row:") && !b.action.startsWith("video:")) {
                 b.view.isClickable = true
                 b.view.isFocusable = true
                 if (b.view is ViewGroup) {
@@ -331,12 +393,25 @@ class TitanListAdapter(
 
     companion object {
         @Volatile var onPendingMedia: ((String) -> Unit)? = null
+        private val listAdaptersByReg = HashMap<Int, WeakReference<TitanListAdapter>>()
 
-        fun flipCard(card: ViewGroup?, autoEditableBack: Boolean = false, onBackShown: (() -> Unit)? = null) {
+        fun appendDefaultRow(listReg: Int): Boolean {
+            val adapter = listAdaptersByReg[listReg]?.get() ?: return false
+            return adapter.appendDefaultRow()
+        }
+
+        fun setFlipped(card: ViewGroup?, showBack: Boolean, autoEditableBack: Boolean = false, onBackShown: (() -> Unit)? = null) {
             if (card == null || card.childCount < 2) return
             val front = card.getChildAt(0)
             val back = card.getChildAt(1)
-            val showBack = back.visibility != View.VISIBLE
+            card.animate().cancel()
+            card.tag = if (showBack) "flipped" else null
+            if ((back.visibility == View.VISIBLE) == showBack) {
+                front.visibility = if (showBack) View.GONE else View.VISIBLE
+                back.visibility = if (showBack) View.VISIBLE else View.GONE
+                card.rotationY = 0f
+                return
+            }
             card.animate().rotationY(90f).setDuration(140).withEndAction {
                 front.visibility = if (showBack) View.GONE else View.VISIBLE
                 back.visibility = if (showBack) View.VISIBLE else View.GONE
@@ -348,11 +423,50 @@ class TitanListAdapter(
             }.start()
         }
 
+        fun flipCard(card: ViewGroup?, autoEditableBack: Boolean = false, onBackShown: (() -> Unit)? = null) {
+            if (card == null || card.childCount < 2) return
+            val showBack = card.tag != "flipped" && card.getChildAt(1).visibility != View.VISIBLE
+            setFlipped(card, showBack, autoEditableBack, onBackShown)
+        }
+
+        // CRUD/bulk done (save/add/update/delete): return a flipped card to its front face.
+        fun showFront(card: ViewGroup?) {
+            if (card == null || card.childCount < 2) return
+            val isFlipped = (card.tag == "flipped") || (card.getChildAt(1).visibility == View.VISIBLE)
+            if (!isFlipped) return
+            setFlipped(card, false)
+        }
+
+        // Immediate non-animated reset to front face (for views being hidden or rebound).
+        fun resetToFront(card: ViewGroup?) {
+            if (card == null || card.childCount < 2) return
+            card.animate().cancel()
+            card.rotationY = 0f
+            card.tag = null
+            card.getChildAt(0).visibility = View.VISIBLE
+            card.getChildAt(1).visibility = View.GONE
+        }
+
         // Flip-card back face: heading/p/span texts become editable in place
         // (simple tinted fields, no rounded card chrome). Front never touched.
         fun makeBackEditable(card: ViewGroup?) {
             if (card == null || card.childCount < 2) return
             val face = card.getChildAt(1) as? ViewGroup ?: return
+            var hasBoundText = false
+            val scan = ArrayDeque<ViewGroup>()
+            scan.addLast(face)
+            while (scan.isNotEmpty() && !hasBoundText) {
+                val vg = scan.removeFirst()
+                if (vg.hasOnClickListeners()) continue
+                for (idx in 0 until vg.childCount) {
+                    val child = vg.getChildAt(idx)
+                    if (child is ViewGroup) scan.addLast(child)
+                    else if (child is TextView && child !is EditText && child.getTag(0x7F000045) != null) {
+                        hasBoundText = true
+                        break
+                    }
+                }
+            }
             val stack = ArrayDeque<ViewGroup>()
             stack.addLast(face)
             while (stack.isNotEmpty()) {
@@ -362,7 +476,7 @@ class TitanListAdapter(
                     val child = vg.getChildAt(idx)
                     if (child is ViewGroup) {
                         stack.addLast(child)
-                    } else if (child is TextView && child !is EditText && child !is android.widget.Button && !child.isClickable) {
+                    } else if (child is TextView && child !is EditText && child !is android.widget.Button && !child.isClickable && (!hasBoundText || child.getTag(0x7F000045) != null)) {
                         val et = EditText(vg.context).apply {
                             layoutParams = child.layoutParams
                             setText(child.text)
@@ -525,13 +639,28 @@ class TitanListAdapter(
     private fun saveCardRow(holder: CardVH) {
         val pos = holder.bindingAdapterPosition
         if (pos == RecyclerView.NO_POSITION || !TitanCppDiskBridge.isAvailable()) return
-        val updated = HashMap<String, String>()
+        val updated = LinkedHashMap<String, String>()
+        // Prefer edited EditText values over mirror read-only TextViews for duplicate keys
         for (b in holder.bindings) {
             if (b.action.startsWith("card:") || b.keyName.isEmpty()) continue
+            val et = b.view as? EditText ?: continue
+            updated[b.keyName] = et.text?.toString() ?: ""
+        }
+        for (b in holder.bindings) {
+            if (b.action.startsWith("card:") || b.keyName.isEmpty() || updated.containsKey(b.keyName)) continue
             val tv = b.view as? TextView ?: continue
-            val newVal = tv.text?.toString() ?: ""
-            TitanCppDiskBridge.nativeUpdateRowField(listReg, pos, b.keyName, newVal)
-            updated[b.keyName] = newVal
+            updated[b.keyName] = tv.text?.toString() ?: ""
+        }
+        if (itemCountCached == 0) {
+            val pairs = ArrayList<String>(updated.size + 1)
+            pairs.add("id\u001F${System.currentTimeMillis()}_1")
+            for ((k, v) in updated) pairs.add("$k\u001F$v")
+            TitanCppDiskBridge.nativeAppendRowFields(listReg, pairs.toTypedArray())
+            refreshCountOnly()
+        } else {
+            for ((k, v) in updated) {
+                TitanCppDiskBridge.nativeUpdateRowField(listReg, pos, k, v)
+            }
         }
         if (holder.isEditable) toggleEditable(holder)
         notifyItemChanged(pos)
