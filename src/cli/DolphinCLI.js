@@ -13,7 +13,7 @@ if (module.paths && !module.paths.includes(globalNativePath)) {
     module.paths.unshift(globalNativePath);
 }
 
-const { cmdInit, cmdDev, cmdBuild, cmdInspect, cmdAndroid, cmdDoctor, cmdGenerate, cmdThorVG, cmdLvgl, showHelp } = require('./commands');
+const { cmdInit, cmdDev, cmdBuild, cmdApk, cmdInspect, cmdAndroid, cmdDoctor, cmdGenerate, cmdThorVG, cmdLvgl, showHelp } = require('./commands');
 
 // ── Enable JSX via Babel globally ───────────────────────────────
 try {
@@ -85,9 +85,13 @@ try { version = require('../../package.json').version; } catch (e) {}
 // ── Dispatch ──────────────────────────────────────────────────────────────────
 async function main() {
     switch (command) {
+        case '-v':
+        case '--version':
+        case 'version':  console.log(version);                 process.exit(0);
         case 'init':     await cmdInit(sub);                 process.exit(0);
         case 'dev':      await cmdDev(allArgs);              break;
         case 'build':    await cmdBuild(allArgs);            process.exit(0);
+        case 'apk':      await cmdApk(allArgs);              process.exit(0);
         case 'inspect':  await cmdInspect(sub);              process.exit(0);
         case 'android':  await cmdAndroid(sub, rest);        process.exit(0);
         case 'doctor':   await cmdDoctor(allArgs);           process.exit(0);

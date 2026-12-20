@@ -17,12 +17,14 @@ const { cmdDoctor }  = require('./doctor');
 const { cmdGenerate } = require('./generate');
 const { cmdThorVG }   = require('./thorvg');
 const { cmdLvgl }     = require('./lvgl');
-const { showHelp }   = require('./help');
+const { cmdApk }      = require('./apk');
+const { showHelp }    = require('./help');
 
 module.exports = {
     cmdInit,
     cmdDev,
     cmdBuild,
+    cmdApk,
     cmdInspect,
     cmdAndroid,
     cmdDoctor,
