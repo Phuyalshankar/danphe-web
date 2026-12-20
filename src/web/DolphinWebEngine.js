@@ -354,20 +354,35 @@ class DolphinWebEngine {
         }
 
         // 🎴 FlipCard (native-pro contract): front = mirror (read-only), back = editable (inputs).
-        // <flip-card> or <card> with mirror/editable/flip children -> 3D inner wrapper.
+        // <flip-card>, <card> with mirror/editable/flip children, or 2-face <card> with act="flip|save|delete|..." -> 3D inner wrapper.
         const flipKids = Array.isArray(props.children || vnode.children) ? (props.children || vnode.children) : [];
         const hasFlipChild = flipKids.some(k => k && typeof k === 'object' && ['mirror', 'editable', 'flip'].includes(String((k.props && (k.props.target || k.props['data-target'])) || '').toLowerCase()));
-        if (rawTag === 'flip-card' || rawTag === 'flipcard' || (rawTag === 'card' && hasFlipChild)) {
+        const _hasCardActDescendant = (node) => {
+            if (!node || typeof node !== 'object') return false;
+            const np = node.props || {};
+            const na = String(np.act || np['data-act'] || np.target || np['data-target'] || '').toLowerCase().trim();
+            if (['mirror', 'editable', 'flip', 'save', 'update', 'delete', 'add'].includes(na)) return true;
+            const nc = Array.isArray(np.children || node.children) ? (np.children || node.children) : [];
+            return nc.some(_hasCardActDescendant);
+        };
+        const hasActFlipFaces = rawTag === 'card' && !hasFlipChild && flipKids.length >= 2 && flipKids.some(_hasCardActDescendant);
+        if (rawTag === 'flip-card' || rawTag === 'flipcard' || (rawTag === 'card' && (hasFlipChild || hasActFlipFaces))) {
             const flipWebClasses = String(props.className || '').replace(/\s+/g, ' ').trim();
             let front = null;
             let back = null;
             const extras = [];
-            for (const kid of flipKids) {
-                const kt = kid && typeof kid === 'object' ? String((kid.props && (kid.props.target || kid.props['data-target'])) || '').toLowerCase() : '';
-                const rendered = this.vnodeToHTML(kid, stateMap);
-                if (kt === 'editable' && !back) back = rendered;
-                else if (kt === 'mirror' && !front) front = rendered;
-                else extras.push(rendered);
+            if (hasActFlipFaces) {
+                front = this.vnodeToHTML(flipKids[0], stateMap);
+                back = this.vnodeToHTML(flipKids[1], stateMap);
+                for (let fi = 2; fi < flipKids.length; fi++) extras.push(this.vnodeToHTML(flipKids[fi], stateMap));
+            } else {
+                for (const kid of flipKids) {
+                    const kt = kid && typeof kid === 'object' ? String((kid.props && (kid.props.target || kid.props['data-target'])) || '').toLowerCase() : '';
+                    const rendered = this.vnodeToHTML(kid, stateMap);
+                    if (kt === 'editable' && !back) back = rendered;
+                    else if (kt === 'mirror' && !front) front = rendered;
+                    else extras.push(rendered);
+                }
             }
             if (!front && extras.length) front = extras.shift();
             if (!front && back) { front = back; back = null; }
@@ -611,9 +626,15 @@ class DolphinWebEngine {
         if (props.alt) attrs.push(`alt="${this._escapeHTML(props.alt)}"`);
         if (props.placeholder) attrs.push(`placeholder="${this._escapeHTML(props.placeholder)}"`);
         if (props.href) attrs.push(`href="${this._escapeHTML(props.href)}"`);
-        if (rawTarget) {
-            attrs.push(`data-target="${this._escapeHTML(rawTarget)}"`);
-            attrs.push(`target="${this._escapeHTML(rawTarget)}"`);
+        const rawAct = props.act !== undefined ? props.act : props['data-act'];
+        const cardAct = (typeof rawAct === 'string') ? rawAct.trim().toLowerCase() : '';
+        const effectiveTarget = rawTarget || (['flip', 'editable', 'save', 'update', 'delete', 'mirror', 'add'].includes(cardAct) ? cardAct : '');
+        if (effectiveTarget) {
+            attrs.push(`data-target="${this._escapeHTML(effectiveTarget)}"`);
+            attrs.push(`target="${this._escapeHTML(effectiveTarget)}"`);
+        }
+        if (cardAct && cardAct.startsWith('bulk:') && !attrs.some(a => a.startsWith('data-action='))) {
+            attrs.push(`data-action="${this._escapeHTML(cardAct)}"`);
         }
         if (props.slot !== undefined) {
             attrs.push(`slot="${this._escapeHTML(props.slot)}"`);
@@ -633,7 +654,7 @@ class DolphinWebEngine {
         if (rawRoles !== undefined) attrs.push(`data-roles="${this._escapeHTML(rawRoles)}"`);
 
         // Pass-through SVG & Custom HTML attributes
-        const reservedProps = ['id', 'className', 'class', 'action', 'stateKey', 'statekey', 'src', 'alt', 'placeholder', 'href', 'style', 'children', 'target', 'platform', 'type', 'value', 'inputType', 'autoPlay', 'autoplay', 'loop', 'muted', 'playsInline', 'playsinline', 'webkit-playsinline', 'controls', 'rx', 'tx', 'val', 'txValue', 'tx-value', 'page', 'data-page', 'notPage', 'hideOn', 'data-not-page', 'fetch', 'when', 'show', 'subpage', 'data-subpage', 'can', 'data-can', 'roles', 'data-roles', 'entity'];
+        const reservedProps = ['id', 'className', 'class', 'action', 'act', 'data-act', 'stateKey', 'statekey', 'src', 'alt', 'placeholder', 'href', 'style', 'children', 'target', 'platform', 'type', 'value', 'inputType', 'autoPlay', 'autoplay', 'loop', 'muted', 'playsInline', 'playsinline', 'webkit-playsinline', 'controls', 'rx', 'tx', 'val', 'txValue', 'tx-value', 'page', 'data-page', 'notPage', 'hideOn', 'data-not-page', 'fetch', 'when', 'show', 'subpage', 'data-subpage', 'can', 'data-can', 'roles', 'data-roles', 'entity'];
         Object.keys(props).forEach(key => {
             if (!reservedProps.includes(key) && typeof props[key] !== 'object' && typeof props[key] !== 'function') {
                 const attrName = key === 'viewBox' ? 'viewBox' : (key.toLowerCase().startsWith('on') ? key.toLowerCase() : key.replace(/([A-Z])/g, '-$1').toLowerCase());
@@ -803,6 +824,8 @@ class DolphinWebEngine {
     <style>
         ${WebCSS.getBaseStyles()}
         .titan-flipcard, flip-card { display: block; width: 100%; position: relative; perspective: 1200px; }
+    .titan-selected { position: relative !important; outline: 2px solid #38bdf8 !important; outline-offset: -2px; box-shadow: 0 0 0 3px rgba(56,189,248,0.22) !important; }
+    .titan-selected::after { content: "✓"; position: absolute; bottom: 8px; right: 8px; width: 24px; height: 24px; border-radius: 9999px; background: #0ea5e9; color: #ffffff; border: 2px solid #ffffff; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; line-height: 1; z-index: 40; pointer-events: none; box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
         .titan-flipcard-inner { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .55s cubic-bezier(.4,0,.2,1); }
         .titan-flipcard.flipped .titan-flipcard-inner { transform: rotateY(180deg); }
         .titan-flipcard .flip-face-front { position: relative; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
@@ -1735,15 +1758,65 @@ class DolphinWebEngine {
           if (interval > 0) setInterval(runRouteFetch, interval);
         });
 
+        // Global Long-Press Multi-Select Mode (with visual tick badge .titan-selected)
+        var _lpTimer = null;
+        var _lpStartX = 0;
+        var _lpStartY = 0;
+        var _lpSuppressClickAt = 0;
+        function _toggleWebSelection(cardEl) {
+          if (!cardEl) return;
+          cardEl.classList.toggle('titan-selected');
+          var sel = Array.prototype.slice.call(document.querySelectorAll('.titan-selected'));
+          state.bulkSelected = sel.map(function(el, i) { return el.getAttribute('data-id') || el.id || String(i); });
+          document.querySelectorAll('[data-bulk-count]').forEach(function(el) { el.textContent = sel.length + ' Selected'; });
+          var hasSel = sel.length > 0;
+          document.querySelectorAll('appbar.titan-flipcard, tabbar.titan-flipcard, header.titan-flipcard').forEach(function(bar) {
+            if (hasSel) bar.classList.add('flipped');
+            else bar.classList.remove('flipped');
+          });
+          updateDOM();
+        }
+        document.addEventListener('pointerdown', function(e) {
+          if (e.button && e.button !== 0) return;
+          if (e.target.closest('button, input, textarea, a, select, [data-target], [target], [data-action], [role="button"]')) return;
+          var card = e.target.closest('.titan-flipcard, flip-card, [data-selectable], [data-entity][data-id]');
+          if (!card) return;
+          _lpStartX = e.clientX;
+          _lpStartY = e.clientY;
+          clearTimeout(_lpTimer);
+          _lpTimer = setTimeout(function() {
+            _lpTimer = null;
+            _lpSuppressClickAt = Date.now();
+            _toggleWebSelection(card);
+          }, 500);
+        });
+        document.addEventListener('pointermove', function(e) {
+          if (!_lpTimer) return;
+          if (Math.abs(e.clientX - _lpStartX) > 10 || Math.abs(e.clientY - _lpStartY) > 10) {
+            clearTimeout(_lpTimer);
+            _lpTimer = null;
+          }
+        });
+        document.addEventListener('pointerup', function() { clearTimeout(_lpTimer); _lpTimer = null; });
+        document.addEventListener('pointercancel', function() { clearTimeout(_lpTimer); _lpTimer = null; });
+
         // Handle Web Actions locally (0ms UI latency)
         document.addEventListener('click', function(e) {
+          if (Date.now() - _lpSuppressClickAt < 400) { e.preventDefault(); e.stopPropagation(); return; }
+          var selCard = e.target.closest('.titan-flipcard, flip-card, [data-selectable], [data-entity][data-id]');
+          if (selCard && document.querySelector('.titan-selected') && !e.target.closest('button, input, textarea, a, select, [data-target], [target], [data-action], [role="button"]')) {
+            e.preventDefault();
+            e.stopPropagation();
+            _toggleWebSelection(selCard);
+            return;
+          }
           // Universal Target Actions (target="flip", target="save", target="delete")
           var clickedCard = e.target.closest('.titan-flipcard, flip-card, [class*="flipcard"]');
-          if (clickedCard && !e.target.closest('button, input, textarea, a, select')) {
-            clickedCard.classList.toggle('flipped');
-          }
           var targetTrigger = e.target.closest('[data-target], [target]');
           if (targetTrigger && targetTrigger.tagName === 'FORM') targetTrigger = null;
+          if (clickedCard && !targetTrigger && !e.target.closest('button, input, textarea, a, select, [data-action], [role="button"]')) {
+            clickedCard.classList.toggle('flipped');
+          }
           if (targetTrigger) {
             var tVal = (targetTrigger.getAttribute('data-target') || targetTrigger.getAttribute('target') || '').toLowerCase().trim();
             if (['flip', 'save', 'update', 'delete', 'add', 'swap', 'morph', 'filter', 'search', 'paginate', 'print', 'ack', 'batch'].indexOf(tVal) >= 0) {
@@ -1766,6 +1839,7 @@ class DolphinWebEngine {
               if (tVal === 'add') {
                 e.preventDefault();
                 e.stopPropagation();
+                var srcCard = targetTrigger.closest('.titan-flipcard, flip-card, [class*="flip-card"]');
                 var addEntity = targetTrigger.getAttribute('data-entity') || targetTrigger.getAttribute('entity') || '';
                 var addCol = addEntity || targetTrigger.getAttribute('data-col') || targetTrigger.getAttribute('data-collection') || targetTrigger.getAttribute('collection') || '';
                 var hostBox = targetTrigger.closest('[data-entity], [entity], [collection], [data-collection]');
@@ -1779,6 +1853,7 @@ class DolphinWebEngine {
                   if (!addUrl && (addEntity || targetTrigger.hasAttribute('data-siso')) && typeof window.__danpheSisoEntityMutation === 'function') {
                     var initVals = collectInputValues(targetTrigger);
                     window.__danpheSisoEntityMutation('PUT', addCol, '', initVals, hostBox || targetTrigger).then(function(resData) {
+                      if (resData && resData.ok !== false && srcCard) srcCard.classList.remove('flipped');
                       try { targetTrigger.dispatchEvent(new CustomEvent('danphe:flip-saved', { bubbles: true, detail: { target: 'add', col: addCol, response: resData } })); } catch(_) {}
                     });
                     return;
@@ -1788,14 +1863,18 @@ class DolphinWebEngine {
                     method: 'POST',
                     headers: _hdrs,
                     body: JSON.stringify({ action: 'target:add:' + addCol + ':', value: '', values: {} })
-                  }).then(function(r){ return r.json().catch(function(){ return {}; }); }).then(function(resData) {
+                  }).then(function(r){ return r.json().catch(function(){ return { ok: r.ok }; }).then(function(d){ return { ok: r.ok && (!d || d.ok !== false), data: d }; }); }).then(function(wrap) {
+                    var resData = wrap.data || {};
+                    if (wrap.ok && srcCard) srcCard.classList.remove('flipped');
                     try { targetTrigger.dispatchEvent(new CustomEvent('danphe:flip-saved', { bubbles: true, detail: { target: 'add', col: addCol, response: resData } })); } catch(_) {}
-                    setTimeout(function() {
-                      try {
-                        var box = hostBox && document.contains(hostBox) ? hostBox : document.querySelector('[collection="' + addCol + '"], [data-collection="' + addCol + '"]');
-                        if (box && box.lastElementChild) box.lastElementChild.classList.add('flipped');
-                      } catch(e3) {}
-                    }, 350);
+                    if (wrap.ok) {
+                      setTimeout(function() {
+                        try {
+                          var box = hostBox && document.contains(hostBox) ? hostBox : document.querySelector('[collection="' + addCol + '"], [data-collection="' + addCol + '"]');
+                          if (box && box.lastElementChild && box.lastElementChild !== srcCard) box.lastElementChild.classList.add('flipped');
+                        } catch(e3) {}
+                      }, 350);
+                    }
                   }).catch(function() {});
                 } catch(e2) {}
                 return;
@@ -1817,49 +1896,88 @@ class DolphinWebEngine {
                   e.preventDefault();
                   e.stopPropagation();
                   var inputs = card.querySelectorAll('input, select, textarea');
-                  var formValues = {}, namedValues = {};
+                  var formValues = {}, namedValues = {}, rxValues = {};
                   inputs.forEach(function(inp) {
                     var sId = inp.getAttribute('slot') || inp.getAttribute('data-slot');
                     var fName = inp.getAttribute('name');
+                    var rKey = inp.getAttribute('data-rx') || inp.getAttribute('rx');
                     var fVal = inp.type === 'checkbox' ? !!inp.checked : inp.value;
                     if (sId) formValues['slot_' + sId] = fVal;
                     if (fName) namedValues[fName] = fVal;
+                    if (rKey) rxValues[rKey] = fVal;
                   });
-                  card.querySelectorAll('[data-mirror-for]').forEach(function(mEl) {
-                    var mk = mEl.getAttribute('data-mirror-for');
-                    if (mk && formValues['slot_' + mk] !== undefined) mEl.textContent = formValues['slot_' + mk];
-                    else if (mk && namedValues[mk] !== undefined) mEl.textContent = namedValues[mk];
-                  });
-                  card.querySelectorAll('[slot], [data-slot]').forEach(function(sEl) {
-                    var sTag = sEl.tagName;
-                    if (sTag === 'INPUT' || sTag === 'TEXTAREA' || sTag === 'SELECT' || sTag === 'BUTTON' || sTag === 'A') return;
-                    var sid = sEl.getAttribute('slot') || sEl.getAttribute('data-slot');
-                    if (sid && formValues['slot_' + sid] !== undefined) sEl.textContent = formValues['slot_' + sid];
-                  });
-                  card.classList.remove('flipped');
+                  var applySaveToCard = function() {
+                    card.querySelectorAll('[data-mirror-for]').forEach(function(mEl) {
+                      var mk = mEl.getAttribute('data-mirror-for');
+                      if (mk && formValues['slot_' + mk] !== undefined) mEl.textContent = formValues['slot_' + mk];
+                      else if (mk && namedValues[mk] !== undefined) mEl.textContent = namedValues[mk];
+                    });
+                    card.querySelectorAll('[slot], [data-slot]').forEach(function(sEl) {
+                      var sTag = sEl.tagName;
+                      if (sTag === 'INPUT' || sTag === 'TEXTAREA' || sTag === 'SELECT' || sTag === 'BUTTON' || sTag === 'A') return;
+                      var sid = sEl.getAttribute('slot') || sEl.getAttribute('data-slot');
+                      if (sid && formValues['slot_' + sid] !== undefined) sEl.textContent = formValues['slot_' + sid];
+                    });
+                    var rxKeys = Object.keys(rxValues);
+                    if (rxKeys.length) {
+                      rxKeys.forEach(function(rk) {
+                        state[rk] = rxValues[rk];
+                        state['bus:' + rk] = rxValues[rk];
+                        card.querySelectorAll('[data-rx="' + rk + '"], [rx="' + rk + '"]').forEach(function(rEl) {
+                          if (rEl.tagName !== 'INPUT' && rEl.tagName !== 'TEXTAREA' && rEl.tagName !== 'SELECT') {
+                            rEl.textContent = String(rxValues[rk]);
+                          }
+                        });
+                        notifyStateListeners(rk, rxValues[rk]);
+                      });
+                      updateDOM();
+                    }
+                    card.classList.remove('flipped');
+                  };
+                  var handleSaveFailure = function(msg) {
+                    state.alert_msg = msg || 'Save failed — please retry';
+                    updateDOM();
+                    console.warn('[FlipCard] save failed:', msg);
+                  };
                   var apiTpl = targetTrigger.getAttribute('data-api') || card.getAttribute('data-api') || (card.parentElement && card.parentElement.getAttribute('data-save-api')) || '';
                   if (apiTpl) {
                     var restUrl = basePrefix + apiTpl.replace(/\{id\}/g, encodeURIComponent(docId));
                     var restMethod = (targetTrigger.getAttribute('data-method') || card.getAttribute('data-method') || (docId ? 'PUT' : 'POST')).toUpperCase();
                     var _siso = window.__danpheSiso;
                     var saveHdrs = Object.assign({}, _hdrs, _siso ? { 'Content-Type': 'text/x-siso; charset=utf-8', 'Accept': 'text/x-siso, application/json, */*', 'X-Danphe-Wire': 'siso' } : {});
-                    var savePayload = Object.keys(namedValues).length ? namedValues : formValues;
+                    var savePayload = Object.keys(namedValues).length ? namedValues : (Object.keys(formValues).length ? formValues : rxValues);
                     fetch(restUrl, { method: restMethod, headers: saveHdrs, body: _siso ? _siso.encode(savePayload) : JSON.stringify(savePayload) })
-                      .then(function(r){ return r.text().then(function(t){ return (_siso && _siso.isWire(t)) ? _siso.decode(t) : (t ? JSON.parse(t) : { ok: r.ok }); }).catch(function(){ return { ok: r.ok }; }); })
-                      .then(function(resData){ try { card.dispatchEvent(new CustomEvent('danphe:flip-saved', { bubbles: true, detail: { target: tVal, col: col, id: docId, payload: namedValues, response: resData } })); } catch(_) {} })
-                      .catch(function(){});
+                      .then(function(r){ return r.text().then(function(t){ var d = (_siso && _siso.isWire(t)) ? _siso.decode(t) : (t ? JSON.parse(t) : { ok: r.ok }); return { ok: r.ok && (!d || d.ok !== false), data: d }; }).catch(function(){ return { ok: r.ok, data: { ok: r.ok } }; }); })
+                      .then(function(wrap){
+                        if (wrap.ok) applySaveToCard();
+                        else handleSaveFailure((wrap.data && (wrap.data.error || wrap.data.message)) || 'Save rejected');
+                        try { card.dispatchEvent(new CustomEvent('danphe:flip-saved', { bubbles: true, detail: { target: tVal, col: col, id: docId, payload: namedValues, response: wrap.data, ok: wrap.ok } })); } catch(_) {}
+                      })
+                      .catch(function(err){ handleSaveFailure((err && err.message) || 'Network error'); });
                   } else if ((cardEntity || card.hasAttribute('data-siso')) && typeof window.__danpheSisoEntityMutation === 'function') {
-                    var sisoSavePayload = Object.keys(namedValues).length ? namedValues : formValues;
+                    var sisoSavePayload = Object.keys(namedValues).length ? namedValues : (Object.keys(formValues).length ? formValues : rxValues);
                     window.__danpheSisoEntityMutation(docId ? 'PATCH' : 'PUT', col, docId, sisoSavePayload, card)
-                      .then(function(resData){ try { card.dispatchEvent(new CustomEvent('danphe:flip-saved', { bubbles: true, detail: { target: tVal, col: col, id: docId, payload: namedValues, response: resData } })); } catch(_) {} });
+                      .then(function(resData){
+                        var ok = !!(resData && resData.ok !== false);
+                        if (ok) applySaveToCard();
+                        else handleSaveFailure((resData && (resData.error || resData.message)) || 'Save rejected');
+                        try { card.dispatchEvent(new CustomEvent('danphe:flip-saved', { bubbles: true, detail: { target: tVal, col: col, id: docId, payload: namedValues, response: resData, ok: ok } })); } catch(_) {}
+                      })
+                      .catch(function(err){ handleSaveFailure((err && err.message) || 'Network error'); });
                   } else {
                     try {
                       fetch('/action', {
                         method: 'POST',
                         headers: _hdrs,
-                        body: JSON.stringify({ action: 'target:save:' + col + ':' + docId, value: docId, values: Object.assign({}, formValues, namedValues) })
-                      }).catch(function() {});
-                    } catch(e) {}
+                        body: JSON.stringify({ action: 'target:save:' + col + ':' + docId, value: docId, values: Object.assign({}, formValues, namedValues, rxValues) })
+                      }).then(function(r){ return r.json().catch(function(){ return { ok: r.ok }; }).then(function(d){ return { ok: r.ok && (!d || d.ok !== false), data: d }; }); })
+                        .then(function(wrap){
+                          if (wrap.ok) applySaveToCard();
+                          else handleSaveFailure((wrap.data && (wrap.data.error || wrap.data.message)) || 'Save rejected');
+                          try { card.dispatchEvent(new CustomEvent('danphe:flip-saved', { bubbles: true, detail: { target: tVal, col: col, id: docId, payload: namedValues, response: wrap.data, ok: wrap.ok } })); } catch(_) {}
+                        })
+                        .catch(function(err){ handleSaveFailure((err && err.message) || 'Network error'); });
+                    } catch(e) { handleSaveFailure(e && e.message); }
                   }
                   return;
                 }
@@ -1873,29 +1991,48 @@ class DolphinWebEngine {
                     var doRemove = function() {
                       if (removed) return;
                       removed = true;
+                      card.classList.remove('flipped');
                       card.style.transition = 'all 0.25s ease';
                       card.style.opacity = '0';
                       card.style.transform = 'scale(0.95)';
                       setTimeout(function() { card.remove(); }, 250);
                     };
+                    var handleDelFailure = function(msg) {
+                      state.alert_msg = msg || 'Delete failed';
+                      updateDOM();
+                      console.warn('[FlipCard] delete failed:', msg);
+                    };
                     var delTpl = targetTrigger.getAttribute('data-api') || card.getAttribute('data-del-api') || '';
                     if (delTpl) {
                       fetch(basePrefix + delTpl.replace(/\{id\}/g, encodeURIComponent(docId)), { method: 'DELETE', headers: _hdrs })
-                        .then(function(r){ doRemove(); try { document.dispatchEvent(new CustomEvent('danphe:flip-saved', { detail: { target: 'delete', col: col, id: docId, ok: r.ok } })); } catch(_) {} })
-                        .catch(doRemove);
+                        .then(function(r){
+                          if (r.ok) doRemove();
+                          else handleDelFailure('Delete rejected (' + r.status + ')');
+                          try { document.dispatchEvent(new CustomEvent('danphe:flip-saved', { detail: { target: 'delete', col: col, id: docId, ok: r.ok } })); } catch(_) {}
+                        })
+                        .catch(function(err){ handleDelFailure((err && err.message) || 'Network error'); });
                     } else if ((cardEntity || card.hasAttribute('data-siso')) && typeof window.__danpheSisoEntityMutation === 'function') {
                       window.__danpheSisoEntityMutation('DEL', col, docId, {}, card)
-                        .then(function(r){ doRemove(); try { document.dispatchEvent(new CustomEvent('danphe:flip-saved', { detail: { target: 'delete', col: col, id: docId, ok: !!(r && r.ok) } })); } catch(_) {} });
+                        .then(function(r){
+                          var ok = !!(r && r.ok !== false);
+                          if (ok) doRemove();
+                          else handleDelFailure((r && (r.error || r.message)) || 'Delete rejected');
+                          try { document.dispatchEvent(new CustomEvent('danphe:flip-saved', { detail: { target: 'delete', col: col, id: docId, ok: ok } })); } catch(_) {}
+                        })
+                        .catch(function(err){ handleDelFailure((err && err.message) || 'Network error'); });
                     } else {
                       try {
                         fetch('/action', {
                           method: 'POST',
                           headers: _hdrs,
                           body: JSON.stringify({ action: 'target:delete:' + col + ':' + docId, value: docId })
-                        }).then(doRemove).catch(doRemove);
-                      } catch(e) { doRemove(); }
+                        }).then(function(r){
+                          if (r.ok) doRemove();
+                          else handleDelFailure('Delete rejected (' + r.status + ')');
+                          try { document.dispatchEvent(new CustomEvent('danphe:flip-saved', { detail: { target: 'delete', col: col, id: docId, ok: r.ok } })); } catch(_) {}
+                        }).catch(function(err){ handleDelFailure((err && err.message) || 'Network error'); });
+                      } catch(e) { handleDelFailure(e && e.message); }
                     }
-                    setTimeout(doRemove, 1200);
                   }
                   return;
                 }
@@ -2069,6 +2206,31 @@ class DolphinWebEngine {
               state['drawer'] = 'closed';
               updateDOM();
               return;
+            }
+
+            // 1d. Bulk Selection Actions (bulk:cancel / bulk:delete / bulk:download / bulk:share)
+            if (lowerAct.startsWith('bulk:')) {
+              var resetBulkChrome = function() {
+                document.querySelectorAll('.titan-selected').forEach(function(el) { el.classList.remove('titan-selected'); });
+                document.querySelectorAll('appbar.flipped, tabbar.flipped, .titan-flipcard.flipped, flip-card.flipped').forEach(function(el) { el.classList.remove('flipped'); });
+                state.bulkSelected = [];
+                updateDOM();
+              };
+              if (lowerAct === 'bulk:cancel') {
+                resetBulkChrome();
+                return;
+              }
+              if (lowerAct === 'bulk:delete') {
+                if (!btn.hasAttribute('data-no-confirm') && !confirm('Delete selected item(s)?')) return;
+                postAction(actionStr, triggerTxVal, triggerValues);
+                resetBulkChrome();
+                return;
+              }
+              if (lowerAct === 'bulk:download' || lowerAct === 'bulk:share') {
+                postAction(actionStr, triggerTxVal, triggerValues);
+                resetBulkChrome();
+                return;
+              }
             }
 
             // 6. Direct Hardware Bus Actions (supports bus:write:<reg>:<val>, bus:<reg>:<val>, bus:<reg>)
