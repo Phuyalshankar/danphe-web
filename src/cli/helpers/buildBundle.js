@@ -44,28 +44,35 @@ function buildBundle(appPath, config) {
     require.cache[require.resolve('../../index.js')] = { exports: nativeExports, loaded: true };
     try {
         const Module = require('module');
-        const origResolve = Module._resolveFilename;
-        Module._resolveFilename = function(request, parent, isMain, options) {
-            if (request === 'dolphin-native' || request === 'danphe-native') {
-                return path.resolve(danpheCorePath, 'index.js');
-            }
-            try {
-                return origResolve.call(this, request, parent, isMain, options);
-            } catch (err) {
-                for (const ext of ['.jsx', '.js', '.json']) {
-                    try {
-                        return origResolve.call(this, request + ext, parent, isMain, options);
-                    } catch (_) {}
+        Module.__danpheCorePath = danpheCorePath;
+        if (!Module.__danpheResolvePatched) {
+            Module.__danpheResolvePatched = true;
+            const origResolve = Module._resolveFilename;
+            Module._resolveFilename = function(request, parent, isMain, options) {
+                if (request === 'dolphin-native' || request === 'danphe-native') {
+                    return path.resolve(Module.__danpheCorePath || danpheCorePath, 'index.js');
                 }
-                throw err;
-            }
-        };
+                try {
+                    return origResolve.call(this, request, parent, isMain, options);
+                } catch (err) {
+                    if (typeof request === 'string' && !/\.(jsx|js|json|node|cjs|mjs)$/i.test(request)) {
+                        for (const ext of ['.jsx', '.js', '.json']) {
+                            try {
+                                return origResolve.call(this, request + ext, parent, isMain, options);
+                            } catch (_) {}
+                        }
+                    }
+                    throw err;
+                }
+            };
+        }
     } catch(e) {}
 
+    const TitanRegistersShared = require('../../registers/TitanRegisters');
     require.extensions['.jsx'] = function(module, filename) {
         let content = fs.readFileSync(filename, 'utf8');
         const transpiled = nativeExports.TitanJSX.transpileJSX(content);
-        const clean = transpiled
+        const withRequires = transpiled
             .replace(/import\s+([A-Za-z0-9_]+)\s+from\s+['"]([^'"]+)['"];?/g, (m, name, p) => {
                 if (p.endsWith('.dolphin')) return '';
                 return `const ${name} = require('${p}');`;
@@ -73,11 +80,11 @@ function buildBundle(appPath, config) {
             .replace(/import\s*\{([^}]+)\}\s*from\s+['"]([^'"]+)['"];?/g, (m, names, p) => {
                 if (p.endsWith('.dolphin')) return '';
                 return `const { ${names} } = require('${p}');`;
-            })
-            .replace(/export\s+default\s+function\s+([A-Za-z0-9_]+)/, 'function $1')
-            .replace(/export\s+default\s+([A-Za-z0-9_]+);?/, 'module.exports = $1;');
+            });
+        const modExp = nativeExports.TitanJSX.transformModuleExports(withRequires);
+        const clean = modExp.code;
         const fnMatch = clean.match(/function\s+([A-Za-z0-9_]+)/);
-        const exportName = fnMatch ? fnMatch[1] : null;
+        const exportExpr = modExp.exportExpr || (fnMatch ? fnMatch[1] : null);
 
         const regFile = path.resolve(path.dirname(filename), '../registers/registers.dolphin');
         let fileRegs = {};
@@ -87,9 +94,12 @@ function buildBundle(appPath, config) {
         const combinedRegs = { ...nativeExports.REGISTERS, ...fileRegs };
         Object.assign(globalThis, combinedRegs);
 
-        const wrapCode = `(function(require, module, exports, TitanJSX, TitanWidgets) {\n${clean}\nif (typeof ${exportName} !== 'undefined') { module.exports = ${exportName}; module.exports.default = ${exportName}; }\n})`;
+        const exportTail = exportExpr
+            ? `\nconst __danpheExp = (typeof ${exportExpr} !== 'undefined') ? ${exportExpr} : undefined;\nif (__danpheExp !== undefined) { module.exports = __danpheExp; if (__danpheExp && (typeof __danpheExp === 'object' || typeof __danpheExp === 'function')) module.exports.default = __danpheExp; }\n`
+            : '';
+        const wrapCode = `(function(require, module, exports, TitanJSX, TitanWidgets, TitanRegisters, reg, defineRegisters) {\n${clean}${exportTail}\n})`;
         const fn = require('vm').runInThisContext(wrapCode, { filename });
-        fn(module.require.bind(module), module, module.exports, nativeExports.TitanJSX, nativeExports.TitanWidgets);
+        fn(module.require.bind(module), module, module.exports, nativeExports.TitanJSX, nativeExports.TitanWidgets, TitanRegistersShared, TitanRegistersShared.reg, TitanRegistersShared.defineRegisters);
     };
 
     // Check if modern TitanJSX app
@@ -97,7 +107,7 @@ function buildBundle(appPath, config) {
     if (rawCode.includes('function App') || rawCode.includes('export default') || rawCode.includes('<')) {
         const { pipeline, TitanJSX, TitanWidgets, REGISTERS, parseDolphinRegisters } = nativeExports;
         const transpiled = TitanJSX.transpileJSX(rawCode);
-        const cleanCode = transpiled
+        const withRequires = transpiled
             .replace(/import\s+([A-Za-z0-9_]+)\s+from\s+['"]([^'"]+)['"];?/g, (m, name, p) => {
                 if (p.endsWith('.dolphin')) return '';
                 return `const ${name} = require('${p}');`;
@@ -106,11 +116,10 @@ function buildBundle(appPath, config) {
                 if (p.endsWith('.dolphin')) return '';
                 return `const { ${names} } = require('${p}');`;
             })
-            .replace(/import\s+[\s\S]*?from\s+['"].*?['"];?/g, '')
-            .replace(/export\s+const\s+/g, 'const ')
-            .replace(/export\s+let\s+/g, 'let ')
-            .replace(/export\s+var\s+/g, 'var ')
-            .replace(/export\s+default\s+function\s+App\s*\(\)\s*\{/, 'function App() {');
+            .replace(/import\s+[\s\S]*?from\s+['"].*?['"];?/g, '');
+        const entryModExp = TitanJSX.transformModuleExports(withRequires);
+        const cleanCode = entryModExp.code;
+        const entryExportExpr = entryModExp.exportExpr;
 
         const regFile = path.resolve(path.dirname(appPath), 'registers', 'registers.dolphin');
         let registers = { ...REGISTERS };
@@ -139,9 +148,18 @@ function buildBundle(appPath, config) {
             aja: () => ({ baisakh: 1, year: 2083, month: '07', day: '03', hour: 16, min: 45, sec: 0 })
         };
 
-        const fn = new Function(...Object.keys(ctx), cleanCode + '\nreturn App();');
+        const entryReturn = entryExportExpr
+            ? `\nconst __danpheEntry = ${entryExportExpr};\nreturn typeof __danpheEntry === 'function' ? __danpheEntry() : __danpheEntry;`
+            : `\nreturn App();`;
+        const fn = new Function(...Object.keys(ctx), cleanCode + entryReturn);
         const vnode = fn(...Object.values(ctx));
         const androidRes = pipeline.toAndroid(vnode);
+        try {
+            const { packSeedBlockIntoDolp } = require('./packSeedBlock');
+            if (androidRes && Buffer.isBuffer(androidRes.bundleBuffer)) {
+                androidRes.bundleBuffer = packSeedBlockIntoDolp(androidRes.bundleBuffer, appPath);
+            }
+        } catch (_) {}
 
         // 🏛️ Automatically export compiled Register Schema (registers.json)
         try {

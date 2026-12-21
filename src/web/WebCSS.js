@@ -13,11 +13,42 @@ class WebCSS {
             --color-success: oklch(0.67 0.22 145);
             --color-danger: oklch(0.62 0.28 25);
             --color-warning: oklch(0.84 0.18 80);
-            --color-surface: rgba(15, 23, 42, 0.75);
+            --color-surface: #1e293b;
+            --color-surface-alt: #334155;
+            --color-surface-dark: #0f172a;
+            --color-border: #334155;
             --color-text: #f8fafc;
+            --color-input-bg: #0f172a;
+            --color-input-border: #475569;
+            --color-input-text: #f8fafc;
+            --color-input-placeholder: #94a3b8;
+            /* Framework default component surfaces (app dark theme) */
+            --danphe-card-bg: #1e293b;
+            --danphe-card-border: #334155;
+            --danphe-card-text: #f8fafc;
+            --danphe-field-bg: #0f172a;
+            --danphe-field-border: #475569;
+            --danphe-field-text: #f8fafc;
+            --danphe-field-placeholder: #94a3b8;
+            --danphe-filled-bg: #334155;
+            --danphe-filled-text: #f8fafc;
             --theme-primary: oklch(0.5 0.14 220);
             --radius-xl: 12px;
             --radius-2xl: 20px;
+        }
+
+        /* 🐬 DolphinCSS dark tokens define --color-surface / --color-input-bg as
+           oklch(14% ..) / oklch(18% ..) (near-black). Replace those app-wide so
+           uncoloured .card / .filled / inputs read as slate surfaces, not black. */
+        html[data-theme][data-theme-mode="dark"] {
+            --color-surface: #1e293b;
+            --color-surface-alt: #334155;
+            --color-surface-dark: #0f172a;
+            --color-border: #334155;
+            --color-input-bg: #0f172a;
+            --color-input-border: #475569;
+            --color-input-text: #f8fafc;
+            --color-input-placeholder: #94a3b8;
         }
 
         /* 🐬 DolphinCSS 2.0 Core Universal Tokens Engine
@@ -89,6 +120,20 @@ class WebCSS {
         body.bg-light, .theme-light, [data-theme-mode="light"] {
             --color-surface: rgba(255, 255, 255, 0.75) !important;
             --color-text: #0f172a !important;
+            --color-border: #cbd5e1;
+            --color-input-bg: #ffffff;
+            --color-input-border: #cbd5e1;
+            --color-input-text: #0f172a;
+            --color-input-placeholder: #94a3b8;
+            --danphe-card-bg: rgba(255, 255, 255, 0.92);
+            --danphe-card-border: #cbd5e1;
+            --danphe-card-text: #0f172a;
+            --danphe-field-bg: #ffffff;
+            --danphe-field-border: #cbd5e1;
+            --danphe-field-text: #0f172a;
+            --danphe-field-placeholder: #94a3b8;
+            --danphe-filled-bg: #e2e8f0;
+            --danphe-filled-text: #0f172a;
         }
 
         .theme-light .fx-glass, body.bg-light .fx-glass, [data-theme-mode="light"] .fx-glass,
@@ -220,9 +265,49 @@ class WebCSS {
         .theme-light .filled.fx-glass, body.bg-light .filled.fx-glass,
         .theme-light .filled.glass-wave, body.bg-light .filled.glass-wave { --current-text: #0f172a; }
 
+        /* Uncoloured component defaults: never fall back to near-black or invisible
+           boxes. These unlayered rules outrank DolphinCSS @layer components defaults
+           (including its @media prefers-color-scheme:dark .card block), while explicit
+           engine inline utilities (bg-*, text-*, border-*) still win. */
         .card {
             border-radius: 20px !important;
             transition: all 0.3s ease !important;
+            background-color: var(--danphe-card-bg);
+            border: 1px solid var(--danphe-card-border);
+            color: var(--danphe-card-text);
+        }
+
+        input:where(:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"])),
+        textarea,
+        select {
+            appearance: none;
+            -webkit-appearance: none;
+            background-color: var(--danphe-field-bg);
+            border: 1px solid var(--danphe-field-border);
+            border-radius: 8px;
+            color: var(--danphe-field-text);
+            padding: 10px 12px;
+            font: inherit;
+            line-height: 1.4;
+        }
+        input:where(:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"])):focus-visible,
+        textarea:focus-visible,
+        select:focus-visible {
+            border-color: var(--color-primary);
+            outline: none;
+            box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+        }
+        input::placeholder,
+        textarea::placeholder {
+            color: var(--danphe-field-placeholder);
+            opacity: 1;
+        }
+        select {
+            padding-right: 32px;
+            background-image: linear-gradient(45deg, transparent 50%, var(--danphe-field-placeholder) 50%), linear-gradient(135deg, var(--danphe-field-placeholder) 50%, transparent 50%);
+            background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%;
+            background-size: 5px 5px, 5px 5px;
+            background-repeat: no-repeat;
         }
 
         /* 🧊 DolphinCSS Authentic Translucent Glass Engine with Rich Darker Opacity */
@@ -381,6 +466,8 @@ class WebCSS {
             transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
             cursor: pointer !important;
             border: 1px solid transparent !important;
+            background-color: var(--danphe-filled-bg);
+            color: var(--danphe-filled-text);
             text-decoration: none !important;
             user-select: none !important;
         }
@@ -497,6 +584,8 @@ class WebCSS {
             -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
             overflow-x: hidden;
         }
+        /* Let root-level h-full / h-screen descendants resolve height:100% against the viewport. */
+        #root { width: 100%; height: 100%; }
 
         /* Sleek Cyberpunk Scrollbar */
         ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -583,13 +672,33 @@ class WebCSS {
         .flex { display: flex; }
         .flex-row { display: flex !important; flex-direction: row !important; }
         .flex-col, .flex-column { display: flex !important; flex-direction: column !important; }
-        .flex-col-center { display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; }
-        .flex-row-center { display: flex !important; flex-direction: row !important; align-items: center !important; justify-content: center !important; }
+        .center, .flex-center { display: flex !important; flex-direction: row !important; align-items: center !important; justify-content: center !important; text-align: center !important; }
+        .col-center, .flex-col-center, .flexcol-center { display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; }
+        .row-center, .flex-row-center { display: flex !important; flex-direction: row !important; align-items: center !important; justify-content: center !important; }
         .items-center { align-items: center !important; }
         .justify-center { justify-content: center !important; }
         .justify-between { justify-content: space-between !important; }
         .flex-1 { flex: 1 1 0% !important; align-self: stretch !important; }
         .w-full { width: 100% !important; align-self: stretch !important; }
+        .h-full { height: 100% !important; }
+        .w-screen { width: 100vw !important; }
+        .h-screen { height: 100vh !important; }
+        .min-h-screen { min-height: 100vh !important; }
+        .max-h-screen { max-height: 100vh !important; }
+        .w-auto { width: auto !important; }
+        .h-auto { height: auto !important; }
+        .w-fit { width: fit-content !important; }
+        .h-fit { height: fit-content !important; }
+        .w-1\\/2 { width: 50% !important; }
+        .w-1\\/3 { width: 33.333333% !important; }
+        .w-2\\/3 { width: 66.666667% !important; }
+        .w-1\\/4 { width: 25% !important; }
+        .w-3\\/4 { width: 75% !important; }
+        .h-1\\/2 { height: 50% !important; }
+        .h-1\\/3 { height: 33.333333% !important; }
+        .h-2\\/3 { height: 66.666667% !important; }
+        .h-1\\/4 { height: 25% !important; }
+        .h-3\\/4 { height: 75% !important; }
         .scrollable { overflow-y: auto !important; -webkit-overflow-scrolling: touch !important; }
 
         /* Grid & Spacing */

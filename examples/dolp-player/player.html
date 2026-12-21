@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Danphe DOLP Player (prototype)</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 16px; }
+  h1 { font-size: 18px; margin: 4px 0 2px; }
+  .sub { color: #94a3b8; font-size: 12px; margin-bottom: 10px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  .bar input[type="text"] { flex: 1 1 420px; padding: 7px 10px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #e2e8f0; }
+  .bar button { padding: 7px 14px; border-radius: 8px; border: 1px solid #0ea5e9; background: #0369a1; color: #fff; cursor: pointer; }
+  #status { color: #7dd3fc; font-size: 13px; margin: 6px 0 12px; white-space: pre-wrap; }
+  #stage { border: 1px solid #334155; border-radius: 12px; padding: 14px; background: #020617; min-height: 240px; }
+  .node { padding: 2px 4px; }
+  .row { display: flex; }
+  .tagchip { font-size: 10px; color: #f59e0b; border: 1px solid #92400e; border-radius: 4px; padding: 0 4px; margin-right: 6px; vertical-align: middle; }
+  .panelbox { border: 1px dashed #64748b; border-radius: 8px; padding: 8px; margin: 4px 0; color: #94a3b8; font-size: 12px; }
+  button.playbtn { margin: 2px; padding: 6px 12px; border-radius: 8px; }
+  input.playin { margin: 2px; padding: 7px 10px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #e2e8f0; }
+</style>
+</head>
+<body>
+<h1>Danphe DOLP Player <span style="color:#f59e0b">(prototype proof)</span></h1>
+<div class="sub">Downloads a .dolp binary, parses container + 24-byte headers + meta records (DolpReader contract), renders the component tree. No server HTML involved.</div>
+<div class="bar">
+  <input id="url" type="text" value="demo/app.dolp">
+  <button id="loadBtn">Download &amp; Play</button>
+  <input id="file" type="file" accept=".dolp" style="color:#94a3b8">
+</div>
+<div id="status">Ready. Press Download &amp; Play (school v2 server must be running on :18105), or pick a local .dolp file.</div>
+<div id="stage"></div>
+
+<script>
+'use strict';
+// Opcode -> tag (copied from src/dolp/core-js/jsx/HtmlOpcodes.js OpcodeToHtmlTag)
+var TAG = new Map([
+  [0x10,'div'],[0x11,'span'],[0x12,'p'],[0x13,'h1'],[0x14,'h2'],[0x15,'h3'],[0x16,'h4'],[0x17,'h5'],[0x18,'h6'],
+  [0x19,'section'],[0x1A,'main'],[0x1B,'header'],[0x1C,'footer'],[0x1D,'nav'],[0x1E,'aside'],[0x1F,'article'],
+  [0x20,'button'],[0x21,'input'],[0x22,'textarea'],[0x23,'label'],[0x24,'form'],[0x25,'appbar'],[0x26,'tabbar'],
+  [0x27,'a'],[0x28,'ul'],[0x29,'ol'],[0x2A,'li'],[0x30,'img'],[0x31,'video'],[0x32,'list'],[0x33,'canvas'],
+  [0x34,'svg'],[0x35,'hr'],[0x36,'card'],[0x37,'scroll'],[0x38,'select'],[0x39,'option'],[0x3A,'webview'],
+  [0x3B,'glview'],[0x3C,'modal'],[0x40,'checkbox'],[0x41,'radio'],[0x42,'slider'],[0x43,'number'],
+  [0x44,'password'],[0x45,'switch'],[0x46,'datepicker'],[0x47,'timepicker'],[0x48,'colorpicker'],
+  [0x49,'email'],[0x4A,'tel'],[0x58,'gauge'],[0x59,'chart'],[0x5A,'data-table'],[0x5B,'flow-graph'],
+  [0x5C,'metric-matrix'],[0x5D,'schema-form'],[0x5E,'draw-vm']
+]);
+var REAL = new Set(['div','span','p','h1','h2','h3','h4','h5','h6','section','main','header','footer','nav','aside','article','button','label','form','a','ul','ol','li','img','video','select','option','hr','svg','canvas']);
+
+function parseDolp(buf) {
+  var dv = new DataView(buf);
+  var magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+  if (magic !== 'DOLP') throw new Error('bad magic: ' + magic);
+  var version = dv.getUint16(4, true);
+  var count = dv.getUint16(8, true);
+  var layoutOff = dv.getUint32(10, true);
+  var metaOff = dv.getUint32(14, true);
+  var metaLen = dv.getUint32(18, true);
+  if (version !== 0x0300 && version !== 0x0301) throw new Error('unsupported version 0x' + version.toString(16));
+  var tailSize = version >= 0x0301 ? 48 : 33;
+
+  var headers = [];
+  for (var i = 0; i < count; i++) {
+    var o = layoutOff + i * 24;
+    headers.push({
+      opcode: dv.getUint8(o + 1),
+      dir: (dv.getUint8(o + 12) >> 7) & 1,
+      gap: dv.getUint8(o + 12) & 0x7F,
+      childCount: dv.getUint8(o + 13),
+      width: dv.getUint16(o + 16, false),
+      height: dv.getUint16(o + 18, false),
+      reg: dv.getUint16(o + 22, false),
+      pad: [dv.getUint8(o+4), dv.getUint8(o+5), dv.getUint8(o+6), dv.getUint8(o+7)],
+      mar: [dv.getUint8(o+8), dv.getUint8(o+9), dv.getUint8(o+10), dv.getUint8(o+11)]
+    });
+  }
+
+  var dec = new TextDecoder('utf-8');
+  var mCount = dv.getUint16(metaOff, false);
+  var cur = metaOff + 4;
+  var metaEnd = metaOff + metaLen;
+  var metas = [];
+  for (var j = 0; j < mCount; j++) {
+    var tLen = dv.getUint16(cur, false); cur += 2;
+    var text = tLen ? dec.decode(new Uint8Array(buf, cur, tLen)) : ''; cur += tLen;
+    var aLen = dv.getUint16(cur, false); cur += 2;
+    var action = aLen ? dec.decode(new Uint8Array(buf, cur, aLen)) : ''; cur += aLen;
+    var pageNum = dv.getInt8(cur);
+    cur += tailSize;
+    if (cur > metaEnd) throw new Error('meta overrun at record ' + j);
+    metas.push({ text: text, action: action, pageNum: pageNum });
+  }
+  return { version: version, count: count, headers: headers, metas: metas };
+}
+
+function render(win) {
+  var stage = document.getElementById('stage');
+  stage.innerHTML = '';
+  var stack = [{ el: stage, remain: win.headers.length }];
+  var roots = 0;
+  win.headers.forEach(function (h, idx) {
+    var tag = TAG.get(h.opcode) || ('op0x' + h.opcode.toString(16));
+    var meta = win.metas[idx] || { text: '', action: '' };
+    var el;
+    if (h.opcode === 0x20) { el = document.createElement('button'); el.className = 'playbtn'; }
+    else if (h.opcode === 0x21 || h.opcode === 0x44 || h.opcode === 0x49 || h.opcode === 0x43) {
+      el = document.createElement('input'); el.className = 'playin';
+      el.type = h.opcode === 0x44 ? 'password' : (h.opcode === 0x43 ? 'number' : (h.opcode === 0x49 ? 'email' : 'text'));
+      if (meta.text) el.placeholder = meta.text;
+    } else if (REAL.has(tag)) {
+      el = document.createElement(tag);
+    } else {
+      el = document.createElement('div');
+      el.className = 'panelbox';
+      el.setAttribute('data-tag', tag);
+    }
+    if (h.dir === 1) el.style.display = 'flex';
+    if (h.pad[0] || h.pad[1] || h.pad[2] || h.pad[3]) {
+      el.style.padding = (h.pad[0] * 4) + 'px ' + (h.pad[1] * 4) + 'px ' + (h.pad[2] * 4) + 'px ' + (h.pad[3] * 4) + 'px';
+    }
+    if (h.width !== 65535 && h.width > 0) el.style.width = h.width + 'px';
+    if (el.dataset.tag === undefined && (h.opcode === 0x11 || (h.opcode >= 0x12 && h.opcode <= 0x18) || h.opcode === 0x23)) {
+      // text-bearing nodes: chip + text
+    }
+    var chip = document.createElement('span');
+    chip.className = 'tagchip';
+    chip.textContent = tag + (h.reg ? ' r' + h.reg.toString(16) : '');
+    if (meta.action) chip.title = meta.action;
+    el.appendChild(chip);
+    if (meta.text && h.opcode !== 0x21 && h.opcode !== 0x44) {
+      var ts = document.createElement('span');
+      ts.textContent = meta.text;
+      el.appendChild(ts);
+    } else if (meta.text && el.placeholder === undefined) {
+      el.setAttribute('title', meta.text);
+    }
+    while (stack.length > 1 && stack[stack.length - 1].remain === 0) stack.pop();
+    var parent = stack[stack.length - 1];
+    parent.el.appendChild(el);
+    parent.remain--;
+    if (stack.length === 1) roots++;
+    if (h.childCount > 0) stack.push({ el: el, remain: h.childCount });
+  });
+  return roots;
+}
+
+function play(buf, sourceLabel) {
+  var status = document.getElementById('status');
+  try {
+    var win = parseDolp(buf);
+    var roots = render(win);
+    status.textContent = 'OK: ' + sourceLabel + '\nbytes=' + buf.byteLength + ' version=0x' + win.version.toString(16) +
+      ' components=' + win.count + ' roots=' + roots + ' metaRecords=' + win.metas.length + '\n(checksum not verified in prototype; DSIG trailer not stripped)';
+  } catch (e) {
+    status.textContent = 'ERROR: ' + e.message;
+  }
+}
+
+document.getElementById('loadBtn').addEventListener('click', function () {
+  var url = document.getElementById('url').value.trim();
+  document.getElementById('status').textContent = 'Downloading ' + url + ' ...';
+  fetch(url).then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.arrayBuffer();
+  }).then(function (buf) { play(buf, url); })
+    .catch(function (e) { document.getElementById('status').textContent = 'ERROR: ' + e.message; });
+});
+
+document.getElementById('file').addEventListener('change', function (ev) {
+  var f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  f.arrayBuffer().then(function (buf) { play(buf, 'file:' + f.name); });
+});
+</script>
+</body>
+</html>

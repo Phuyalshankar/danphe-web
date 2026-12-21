@@ -167,29 +167,35 @@ async function runTests() {
     assert(sseReceivedValue === 42, 'SSE stream received real-time register update without client fetch');
     sseReq.destroy();
 
-    // 5. Simulated Physical Serial Port Bridge
-    console.log('\n[TEST 5] Physical Serial Port Inbound/Outbound Bridge');
+    // 5. Simulated Physical Serial Port Bridge (Titan-Bus binary protocol)
+    console.log('\n[TEST 5] Physical Serial Port Bridge (Titan-Bus Binary SISO)');
     class MockSerialPort extends EventEmitter {
       constructor() {
         super();
         this.written = [];
       }
       write(data) {
-        this.written.push(data);
+        this.written.push(Buffer.isBuffer(data) ? data : Buffer.from(data));
       }
     }
     const mockSerial = new MockSerialPort();
     server.attachSerialPort(mockSerial);
     assert(server.readRegister('serial::connected') === true, 'Serial port registered as connected');
 
-    // Inbound: Simulate physical serial port sending sensor data
-    mockSerial.emit('data', Buffer.from(JSON.stringify({ reg: 'sensor::temp', val: 26.8 })));
-    assert(server.readRegister('sensor::temp') === 26.8, 'Inbound serial data parsed into register');
+    // Inbound: MCU sends 6-byte SISO 'SI' packet for reg 30001 (CPU load) = 42
+    mockSerial.emit('data', Buffer.from([0x53, 0x49, 0x75, 0x31, 0x00, 0x2A]));
+    assert(server.readRegister(30001) === 42, 'Inbound SISO packet decoded into 16-bit register');
 
-    // Outbound: Write to hardware register and check serial transmission
-    server.writeRegister('hardware::led', 'ON');
-    assert(mockSerial.written.length > 0, 'Hardware register write emitted to physical serial port');
-    assert(mockSerial.written[0].includes('hardware::led'), 'Correct serial payload sent');
+    // Inbound: fragmented frame split across two chunks must be reassembled
+    mockSerial.emit('data', Buffer.from([0x53, 0x49, 0x01]));
+    mockSerial.emit('data', Buffer.from([0xB0, 0xFF, 0xFE]));
+    assert(server.readRegister(0x01B0) === -2, 'Fragmented SISO frame reassembled (signed value preserved)');
+
+    // Outbound: numeric register write emits a 6-byte SISO packet
+    server.writeRegister(0x01B0, 1);
+    const tx = mockSerial.written[mockSerial.written.length - 1];
+    assert(tx && tx.length === 6 && tx[0] === 0x53 && tx[1] === 0x49, 'Outbound register encoded as binary SISO packet');
+    assert(tx.readUInt16BE(2) === 0x01B0 && tx.readInt16BE(4) === 1, 'Outbound SISO carries correct register address + value');
 
     // 6. Outbound API Dispatch & Auth Vault Token Injection
     console.log('\n[TEST 6] Outbound API Dispatcher & Auth Vault Token Injection');

@@ -101,7 +101,10 @@ class DanpheParser {
       if (isDefault) {
         const expr = this.parseExpression();
         this.match(TokenType.SEMICOLON);
-        return new FunctionDeclarationNode(expr.name || 'DefaultExport', [], [], true, true);
+        if (expr && expr.type === 'Identifier' && expr.name) {
+          return { type: 'ExportDefaultRef', id: expr.name };
+        }
+        throw new Error('[DanpheParser] Unsupported export default expression; falling back to TitanJSX.');
       }
     }
 

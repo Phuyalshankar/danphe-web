@@ -29,6 +29,10 @@ class DanpheCodeGenerator {
         return `const ${node.id} = (typeof TitanRegisters !== 'undefined' ? TitanRegisters : require('../registers/TitanRegisters')).reg('reg ${node.id}:: ${node.fields.join(', ')};');`;
       }
 
+      case 'ExportDefaultRef': {
+        return `module.exports = ${node.id};\nif (${node.id} && (typeof ${node.id} === 'object' || typeof ${node.id} === 'function')) module.exports.default = ${node.id};`;
+      }
+
       case 'FunctionDeclaration': {
         const params = node.params.join(', ');
         const bodyCode = node.body.map(b => DanpheCodeGenerator.toWebJS(b)).join('\n  ');

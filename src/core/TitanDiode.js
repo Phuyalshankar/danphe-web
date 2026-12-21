@@ -203,10 +203,8 @@ class TitanDiode {
           }
         }
 
-        // 2. 6-Byte Micro SISO Stream ('SI' signature 0x5349 OR 'TB' signature 0x5442)
-        const isSisoMagic = (bytes[offset] === 0x53 && bytes[offset + 1] === 0x49) ||
-                            (bytes[offset] === 0x54 && bytes[offset + 1] === 0x42);
-        if (offset + 6 <= bytes.length && isSisoMagic) {
+        // 2. 6-Byte Micro SISO Stream ('SI' signature 0x5349)
+        if (offset + 6 <= bytes.length && bytes[offset] === 0x53 && bytes[offset + 1] === 0x49) {
           const addr = (bytes[offset + 2] << 8) | bytes[offset + 3];
           const val  = (bytes[offset + 4] << 8) | bytes[offset + 5];
           if (this.engine) {

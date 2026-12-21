@@ -11,7 +11,7 @@
  *   - Python AI / PyTorch [Raw TCP 6-byte packets]
  *   - Kotlin / Android [Raw TCP 6-byte packets]
  *   - Browser UI / TitanJSX [Binary WebSocket RFC 6455]
- * • Hardware Protocol: [0x54, 0x42 (Magic 'TB')][Addr: UInt16BE][Val: UInt16BE]
+ * • Hardware Protocol: 6-byte Micro SISO [0x53, 0x49 (Magic 'SI')][Addr: UInt16BE][Val: UInt16BE]
  */
 
 const net = require('net');
@@ -42,7 +42,7 @@ class TitanRelay {
         console.log(`🏔️  TITAN POLYGLOT DIODE RELAY IS RUNNING`);
         console.log(`   • Raw TCP Daemon (C++, Python, Kotlin):  Port ${this.tcpPort}`);
         console.log(`   • Browser WebSocket Bridge (TitanJSX):   Port ${this.wsPort}`);
-        console.log(`   • Protocol: 6-byte Hardware Transceiver (0x5442 Magic)`);
+        console.log(`   • Protocol: 6-byte Micro SISO Transceiver (0x5349 'SI' Magic)`);
         console.log(`=============================================================\n`);
       }
       return this;
@@ -145,7 +145,7 @@ class TitanRelay {
       for (const addr of this.activeRegisters) {
         const val = this.registerMemory[addr];
         const pkt = Buffer.alloc(6);
-        pkt[0] = 0x54; pkt[1] = 0x42;
+        pkt[0] = 0x53; pkt[1] = 0x49; // 'SI' (0x5349)
         pkt.writeUInt16BE(addr, 2);
         pkt.writeUInt16BE(val, 4);
         packets.push(pkt);
@@ -169,19 +169,21 @@ class TitanRelay {
   _handleIncomingBinary(chunk, sourceSocket, sourceType) {
     let offset = 0;
     while (offset < chunk.length) {
-      const isTB = chunk[offset] === 0x54 && chunk[offset + 1] === 0x42; // 'TB' (0x5442)
-      const isSI = chunk[offset] === 0x53 && chunk[offset + 1] === 0x49; // 'SI' (0x5349)
-      const isSS = chunk[offset] === 0x53 && chunk[offset + 1] === 0x53; // 'SS' (0x5353)
+      const isTB = chunk[offset] === 0x54 && chunk[offset + 1] === 0x42; // 'TB' (0x5442) — 24-byte Macro
+      const isSI = chunk[offset] === 0x53 && chunk[offset + 1] === 0x49; // 'SI' (0x5349) — 6-byte Micro SISO
+      const isSS = chunk[offset] === 0x53 && chunk[offset + 1] === 0x53; // 'SS' (0x5353) — 7-byte Secure SISO
 
       if (isTB || isSI || isSS) {
-        let packetLen = isSS ? 7 : 6;
+        let packetLen;
 
-        // Check if this is a 24-byte Titan Binary Macro Packet with variable payload
-        if (isTB && offset + 24 <= chunk.length) {
+        // Canonical 'TB' (0x5442) is ALWAYS the 24-byte Titan Macro Packet (+ optional payload)
+        if (isTB) {
+          if (offset + 24 > chunk.length) break;
           const payloadLen = ((chunk[offset + 12] << 24) | (chunk[offset + 13] << 16) | (chunk[offset + 14] << 8) | chunk[offset + 15]);
-          if (payloadLen >= 0 && payloadLen <= 65536 && (chunk[offset + 12] === 0 && chunk[offset + 13] === 0)) {
-            packetLen = 24 + payloadLen;
-          }
+          const hasPayload = payloadLen >= 0 && payloadLen <= 65536 && (chunk[offset + 12] === 0 && chunk[offset + 13] === 0);
+          packetLen = 24 + (hasPayload ? payloadLen : 0);
+        } else {
+          packetLen = isSS ? 7 : 6;
         }
 
         if (offset + packetLen > chunk.length) break;

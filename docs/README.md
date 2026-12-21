@@ -66,5 +66,17 @@ Welcome to the official internal engineering documentation for **Danphe Native**
 14. **[08_DEV_SERVER_SECURITY_AND_OPS.md](./08_DEV_SERVER_SECURITY_AND_OPS.md)**
     - Run modes/ports, HotPatch watcher, env vars (`DANPHE_AUTH_TOKEN`, `DANPHE_CORS_ORIGIN`, …), hardening, gzip, SSR fallback, production checklist
 
-15. **[AUDIT_REPORT.md](./AUDIT_REPORT.md)**
+15. **[09_NATIVE_SEEDING_RIGHTRAIL_LONGPRESS.md](./09_NATIVE_SEEDING_RIGHTRAIL_LONGPRESS.md)**
+    - Offline-first `reg([...])` → `.dolp` `SEED...DSED` pipeline, `NativeRightRail` (`0x0560`) Web/Native mapping, flip-card long-press, `A11yBinder` centering, monotonic `versionCode`, and AI handoff checklist
+
+16. **[10_DEVICE_DISCOVERY_AND_INFO.md](./10_DEVICE_DISCOVERY_AND_INFO.md)**
+    - Zero-magic-number `device:find` (`getDevice`) & `device:info` (`getDeviceInfo`) API, SISO slot table (`0x00A0`), Web parity (`/api/status`), and compiler fixes
+
+17. **[11_TITAN_BUS_DB_ADMIN_AND_AUTO_SYNC.md](./11_TITAN_BUS_DB_ADMIN_AND_AUTO_SYNC.md)**
+    - Official `titan-bus` / `titan-bus-udp` `'TB' + 0x2A/0x2C/0x2D` & 6-byte `'SI'` alignment, removal of legacy `'ST'`/`'SD'`, relational `devices` ↔ `device_info` auto-save on connect with `TitanBus` location (`0x0163`), and `/db` Admin Console (`Table` + `JSON View`)
+
+18. **[12_RIGHTRAIL_DIALER_AND_GESTURES.md](./12_RIGHTRAIL_DIALER_AND_GESTURES.md)**
+    - Generic `'TB' + 0x2A/0x2C/0x2D` collection sync, `TitanListAdapter` non-flip-card visibility fix, `RightRail` real devices, `appLogic/deviceAlias.js`, collapsible `KeypadBottomDrawer` with `gesture:swipe-up`/`swipe-down`, `TitanBundler` scoped `rx` page fix, `DolphinCssRegistry` animation aliases, and open handoff notes
+
+19. **[AUDIT_REPORT.md](./AUDIT_REPORT.md)**
     - Historical full audit report (findings & resolutions at time of writing)

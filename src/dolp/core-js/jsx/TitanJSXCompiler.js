@@ -295,9 +295,12 @@ class TitanJSXCompiler {
             for (const f of fields) {
                 if (!existingDecl.fields.includes(f)) existingDecl.fields.push(f);
             }
+            existingDecl.fieldBindings = Object.assign(existingDecl.fieldBindings || {}, fieldBindings);
         } else {
-            this.declaredRegisters[varName] = { entityName, fields, lower };
+            this.declaredRegisters[varName] = { entityName, fields, fieldBindings, lower };
         }
+        const mergedFields = this.declaredRegisters[varName].fields;
+        const mergedBindings = this.declaredRegisters[varName].fieldBindings || fieldBindings;
 
         const isNestedRoute = (lower !== 'nav' && lower !== 'route') && (
             lower.startsWith('nav') || lower.startsWith('route') ||
@@ -365,8 +368,8 @@ class TitanJSXCompiler {
             bindDeclaredDomainFields(
                 lower,
                 varName,
-                fields,
-                fieldBindings,
+                mergedFields,
+                mergedBindings,
                 explicitBase,
                 this.declaredRegisters,
                 globalSymbolTable,
@@ -673,7 +676,7 @@ class TitanJSXCompiler {
                 props.bindSlot = slot;
                 if (props.targetReg === undefined) props.targetReg = rxReg;
                 if (props.targetSlot === undefined) props.targetSlot = slot;
-                if (sym.val !== undefined && props.page === undefined && props.when === undefined && props.show === undefined) {
+                if (sym.isRoute && sym.val !== undefined && props.page === undefined && props.when === undefined && props.show === undefined) {
                     props.page = String(sym.val);
                 }
             }
@@ -740,8 +743,11 @@ class TitanJSXCompiler {
             action = `stream:${url}:${target}`;
         } else if (props.act === 'TOGGLE' || props.act === 'FLIP') {
             action = 'TOGGLE';
-        } else if (rawAct.startsWith('bulk:')) {
-            action = rawAct;
+        } else if (rawAct.startsWith('bulk:') || rawTarget.startsWith('bulk:') || rawTarget === 'bulk-delete' || rawTarget === 'bulk-clear' || rawTarget === 'bulk-cancel') {
+            const bRaw = rawAct.startsWith('bulk:') ? rawAct : rawTarget;
+            if (bRaw === 'bulk-delete') action = 'bulk:delete';
+            else if (bRaw === 'bulk-clear' || bRaw === 'bulk-cancel' || bRaw === 'bulk:clear') action = 'bulk:cancel';
+            else action = bRaw;
         } else if (rawAct === 'device:find' || rawAct === 'getdevice') {
             const target = rxReg > 0 ? rxReg : (txReg > 0 ? txReg : activeCardReg);
             action = target > 0 ? `device:find:${target}` : 'device:find';

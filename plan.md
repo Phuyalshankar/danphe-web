@@ -460,3 +460,91 @@ heading `#0f172a`; Everest मा photo देखिन्छ। `npm test` 7/7 
   computation मात्र चल्छ (पहिलो प्रयासमा दुवै error आएर सिकियो)।
 - Verification: SSR मा 16 SVG (fallback छैन); screenshot मा chart + दुवै gauge;
   `npm test` 7/7 PASS।
+
+## ९. DolphinCSS / Tailwind Class Coverage Plan (2026-12-21)
+
+उद्देश्य: `w-1/2`, `h-full`, `h-screen`, `center`, `col-center`, `row-center` जस्ता class हरू
+plan/registry/CSS/Android मा नभएर layout नबिग्रियोस्; `D:\danphe-web` र `D:\danphe-native-pro`
+एउटै ecosystem का रूपमा एउटै contract प्रयोग गरून् (native-pro को `node_modules/danphe-web`
+Junction हो, त्यसैले दुवैले एउटै JS engine चलाउँछन्)।
+
+### ९.१ SSOT flow (नयाँ token थप्दा यही क्रम अनिवार्य)
+
+1. `D:\danphe-native-pro\register-plan\02_CSS_TAILWIND_REGISTERS.md` — register contract
+   (`0x2005` flex direction, `0x2006` justify/items/gravity, `0x200A` dimensions) पहिले
+   document गर्ने; `MASTER_REGISTER_TABLE.md` sync गर्ने।
+2. Shared JS engine (danphe-web भित्र): `Bank10_Dimensions.js`, `DolphinCssRegistry.js`,
+   `Tailwind12BankRegistry.js` — कुनै पनि class decode हुन्छ कि हुँदैन यहीँ निश्चित हुन्छ।
+3. Web output: `src/web/WebCSS.js` (base CSS दिने) र `src/web/DolphinWebEngine.js`
+   (`_classNameToStyle` inline fallback)।
+4. Android output: `core-android/layout/ProViewFactory.kt` (`resolveWidthPx` /
+   `resolveHeightPx`) र `MainActivity.kt` (`mdWidth` override, icon size)।
+5. Test: danphe-web `test/test_dolphin_classes_plan.js` + native-pro
+   `test/test_dolphin_css_native.js` (+ `audit_register_plan.js` / `audit_wire_contract.js`)।
+
+### ९.२ Full class matrix
+
+- **Sizing (register `0x200A`):** `w-full`/`h-full` = `0xFFFF` (match parent),
+  `w-screen`/`h-screen` = `0xFFFD`, `w-auto`/`h-auto`/`w-fit`/`h-fit` = `0xFFFE`,
+  fractions `0xFFF0`..`0xFFF4` = `w/h-1/2, -1/3, -2/3, -1/4, -3/4`; `min-h-screen` /
+  `max-h-screen` CSS मा; numeric scale `w-4`/`h-4` (4px scale) कायम। Android मा fraction
+  र screen display-metrics axis pixels बाट resolve हुन्छ (responsive `mdWidth` सँगै)।
+- **DolphinCSS layout shorthands (combo `0x2005` + `0x2006`):**
+  `center`/`flex-center`, `row-center`/`flex-row-center`, `col-center`/`flex-col-center`/
+  `flexcol-center` तीनैमा `justify:2, items:2, gravity:3`; `flex-left`/`left`,
+  `flex-right`/`right`, `flex-between`, `flex-around`, `flex-evenly`, `flex-start`,
+  `flex-end`, `flex-stretch`, `flexcol-left`/`flex-col-left`, `flexcol-right`/`flex-col-right`,
+  `flexcol-between`/`flex-col-between`, `flexcol-start`, `flexcol-end`, `grid-center`।
+  `row`/`col` token combo मा नथपिने — ती npm dolphincss मा grid row/col utilities हुन्।
+- **Spacing / typography / colors / border-radius / effects / overflow / grid / presets:**
+  `p-*`, `px-*`, `py-*`, `m-*`, `gap-*`, `space-y-*`, `space-x-*`, `text-*`, `bg-*`
+  (slate/amber heritage themes `bg-danphe`..`bg-light`), `border-*`, `rounded-*`,
+  `opacity-*`, `glass`, `glow`, `fx-neon..fx-rainbow`, `kpi-card`, `btn*`, `grid-col-1..4`,
+  `flex-1`, `overflow-*`, `scrollable`, parametric `p(n)`/`gap(n)`/`rounded(n)`/`border(n)`/
+  `blue(n)` — यी सबै `Tailwind12BankRegistry.parseClasses` को existing coverage मा पर्छन्।
+- **Scope सीमा:** यो पूरा Tailwind v3 catalog होइन — app मा प्रयोग हुने verified tokens
+  मात्र; responsive variant (`sm:`, `md:` आदि) inline style मा नजोडी CSS मा छोडिन्छ;
+  नयाँ arbitrary value चाहिएमा पहिले register-plan/02 मा contract लेखी माथिको ५-चरण flow
+  पूरा गर्ने।
+
+### ९.३ भेटिएका gaps र implemented fixes (2026-12-21)
+
+- **Web fraction bug:** `DolphinWebEngine._classNameToStyle` को generic `w-` branch ले
+  `parseFloat('1/2')=1` गरी `width:4px` inline गर्थ्यो; explicit fraction branches थपियो र
+  generic branch मा `/` भएको token skip गरियो। `w-1/2` अब `width:50%`।
+- **Missing shorthands:** `col-center`, `row-center`, `flex-row-center` `FLEX_COMBOS` मा
+  थिएनन् — थपियो; `WebCSS.js` base र inline engine मा `.center`, `.col-center`,
+  `.row-center`, `.flex-row-center`, `.flexcol-center` rules थपियो।
+- **Missing sizing CSS:** `WebCSS.js` ma `.h-full`, `.h-screen`, `.w-screen`,
+  `.min-h-screen`, `.max-h-screen`, `.w-auto`, `.h-auto`, `.w-fit`, `.h-fit`, र escaped
+  fraction selectors (`.w-1\/2` .. `.h-3\/4`) थपियो।
+- **Android dimension bug:** `ProViewFactory.applyGeometryToExisting` ले `0xFFF0..0xFFFD`
+  लाई `dp(code)` गरी huge px बनाउँथ्यो — `resolveWidthPx`/`resolveHeightPx` थपी screen/
+  fraction/wrap/match सही resolve गरियो; icon size check `1..0xFFFD` → `1..0xFFEF`;
+  `MainActivity` को `mdWidth` when-block `resolveWidthPx` reuse गर्ने बनाइयो।
+- **Plan/doc drift:** `register-plan/02` §11 को पुरानो slot table (slot 4 = `w-1/2`) contract
+  सँग मिल्दैनथ्यो — family slots (0 WIDTH, 1 HEIGHT, 2 MIN_W, 3 MAX_W, 4 MIN_H, 5 MAX_H) +
+  value `0xFFF0..0xFFFF` table मा rewrite गरियो; DolphinCSS shorthand table थपियो;
+  `MASTER_REGISTER_TABLE.md` को `0x200A` row sync गरियो।
+
+### ९.४ Verification
+
+```bash
+# danphe-web
+node --check src/web/WebCSS.js
+node --check src/web/DolphinWebEngine.js
+node --check src/dolp/core-js/tailwind/DolphinCssRegistry.js
+node test/test_dolphin_classes_plan.js
+npm test
+node test/run_all.js
+
+# danphe-native-pro
+node test/test_bank_slot_semantics.js
+node test/test_tailwind_12_banks_hard_stress.js
+node test/test_dolphin_css_native.js
+node test/audit_register_plan.js
+node test/audit_wire_contract.js
+```
+
+अपेक्षित: सबै PASS; `w-1/2` → width `0xFFF0`/CSS `50%` (कतै `4px` होइन);
+`center`/`col-center`/`row-center` तीनै दुवै repo मा known token (unknownTokens `0`)।

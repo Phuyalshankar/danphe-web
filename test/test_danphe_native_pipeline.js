@@ -111,7 +111,7 @@ relay.start().then(() => {
 
   // Simulate hardware tick to register 512
   const chunk = Buffer.alloc(6);
-  chunk[0] = 0x54; chunk[1] = 0x42;
+  chunk[0] = 0x53; chunk[1] = 0x49; // 'SI' canonical 6-byte Micro SISO
   chunk.writeUInt16BE(512, 2);
   chunk.writeUInt16BE(195, 4);
 

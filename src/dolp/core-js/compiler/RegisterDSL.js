@@ -188,6 +188,26 @@ function parseFieldArgument(arg, fieldList) {
  * @returns {object}
  */
 function regCore(input, baseAddressOverride) {
+    // 0. Register-backed Dynamic Array: const data = reg([...])
+    if (Array.isArray(input)) {
+        const list = input.slice();
+        const baseAddr = baseAddressOverride !== undefined
+            ? baseAddressOverride
+            : memoryAllocator.allocate('list_' + Math.random().toString(36).slice(2, 6), 'USER_FORMS', Math.max(1, list.length));
+        return {
+            _isRegList: true,
+            reg: baseAddr,
+            slot: 0,
+            items: list,
+            get length() { return list.length; },
+            map(fn) { return list.map(fn); },
+            push(item) { list.push(item); return list.length; },
+            set(idx, item) { if (idx >= 0 && idx < list.length) list[idx] = item; return this; },
+            del(idx) { if (idx >= 0 && idx < list.length) list.splice(idx, 1); return this; },
+            clear() { list.length = 0; return this; }
+        };
+    }
+
     // 1. Direct Hardware/Sensor/Storage node pass-through
     if (input && typeof input === 'object' && input._reg !== undefined) {
         return input;

@@ -12,6 +12,7 @@
 'use strict';
 
 const Bank00_Palette = require('./banks/Bank00_Palette');
+const DolphinComponentPresets = require('./DolphinComponentPresets');
 
 // Encoded in upper nibble of meta tail byte 13: (fxMode << 4) | (gradDir & 0x0F)
 const FX_MODE = {
@@ -101,6 +102,9 @@ const HERITAGE_THEMES = {
 const FLEX_COMBOS = {
     'flex-center':     { dir: 1, justify: 2, items: 2, gravity: 3 },
     'center':          { dir: 1, justify: 2, items: 2, gravity: 3 },
+    'row-center':      { dir: 1, justify: 2, items: 2, gravity: 3 },
+    'flex-row-center': { dir: 1, justify: 2, items: 2, gravity: 3 },
+    'col-center':      { dir: 0, justify: 2, items: 2, gravity: 3 },
     'flex-left':       { dir: 1, justify: 0, items: 2, gravity: 2 },
     'left':            { dir: 1, justify: 0, items: 2, gravity: 2 },
     'flex-right':      { dir: 1, justify: 1, items: 2, gravity: 5 },
@@ -152,9 +156,14 @@ const COMPONENT_PRESETS = {
     'float':         { animType: 3 },
     'pulse':         { animType: 2 },
     'shimmer':       { animType: 2 },
-    'fade-in':       { animType: 11 },
-    'slide-up':      { animType: 8 },
-    'zoom-in':       { animType: 14 },
+    'fade-in':            { animType: 11 },
+    'animate-fade-in':    { animType: 11 },
+    'slide-up':           { animType: 8 },
+    'animate-slide-up':   { animType: 8 },
+    'slide-down':         { animType: 9 },
+    'animate-slide-down': { animType: 9 },
+    'zoom-in':            { animType: 14 },
+    'animate-zoom-in':    { animType: 14 },
     'neon-flicker':  { fxMode: FX_MODE.FX_NEON, animType: 2 },
     'spin-slow':     { animType: 1, durationMs: 2500 },
     // Valid web utility tokens acknowledged silently (zero 0xE001 noise)
@@ -214,6 +223,7 @@ class DolphinCssRegistry {
         if (HERITAGE_THEMES[token] !== undefined) return true;
         if (FLEX_COMBOS[token] !== undefined) return true;
         if (COMPONENT_PRESETS[token] !== undefined) return true;
+        if (DolphinComponentPresets.has(token)) return true;
         if (token.startsWith('space-y-') || token.startsWith('space-x-')) return true;
         if (parseAutoGridToken(token) > 0) return true;
         const fn = parseFnCallToken(token);
@@ -314,6 +324,9 @@ class DolphinCssRegistry {
             if (preset.fxModeSoft !== undefined && !state.fxMode) state.fxMode = preset.fxModeSoft;
             return true;
         }
+
+        // 4b. Desktop DolphinCSS Component & Motion Presets (forms, nav, table, modal, toast, loader)
+        if (DolphinComponentPresets.apply(token, state)) return true;
 
         // 5. space-y-* / space-x-* child spacing mapped into gapY / gapX / gap
         if (token.startsWith('space-y-')) {

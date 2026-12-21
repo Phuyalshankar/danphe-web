@@ -407,6 +407,25 @@ function _parseFieldList(rawFieldsStr) {
 function defineRegisters(schema, explicitBase = null) {
   if (!schema) return {};
 
+  // Case 0: Register-backed Dynamic Array: const data = reg([...])
+  if (Array.isArray(schema)) {
+    const baseReg = (typeof explicitBase === 'number') ? (explicitBase & 0xFFFF) : (_nextDynamicAddress++);
+    const list = schema.slice();
+    return {
+      _isRegList: true,
+      _name: 'list_' + baseReg.toString(16),
+      reg: baseReg,
+      slot: 0,
+      items: list,
+      get length() { return list.length; },
+      map(fn) { return list.map(fn); },
+      push(item) { list.push(item); return list.length; },
+      set(idx, item) { if (idx >= 0 && idx < list.length) list[idx] = item; return this; },
+      del(idx) { if (idx >= 0 && idx < list.length) list.splice(idx, 1); return this; },
+      clear() { list.length = 0; return this; }
+    };
+  }
+
   const parsedExplicit = (typeof explicitBase === 'number')
     ? (explicitBase & 0xFFFF)
     : (typeof explicitBase === 'string' && explicitBase.trim()
@@ -446,7 +465,7 @@ function defineRegisters(schema, explicitBase = null) {
       const low = formName.toLowerCase();
       const baseReg = (parsedExplicit !== null && !isNaN(parsedExplicit))
         ? parsedExplicit
-        : ((low === 'nav' || low === 'route') ? 10 : (_nextDynamicAddress++));
+        : ((low === 'nav' || low === 'route') ? 10 : (low === 'drawer' ? 0x0560 : (_nextDynamicAddress++)));
       return new FormRegister(baseReg, formName, fields, fieldTargets);
     } else {
       // Comma-separated list of standalone registers: "roomLight, roomTemp, fanSpeed"

@@ -19,16 +19,19 @@ function registerJsxExtension(nativeExports) {
     require.extensions['.jsx'] = function (module, filename) {
         let content = fs.readFileSync(filename, 'utf8');
         const transpiled = nativeExports.TitanJSX.transpileJSX(content);
-        const clean = transpiled
+        const withRequires = transpiled
             .replace(/import\s+([A-Za-z0-9_]+)\s+from\s+['"]([^'"]+)['"];?/g, (m, name, p) =>
                 p.endsWith('.dolphin') ? '' : `const ${name} = require('${p}');`)
             .replace(/import\s*\{([^}]+)\}\s*from\s+['"]([^'"]+)['"];?/g, (m, names, p) =>
-                p.endsWith('.dolphin') ? '' : `const { ${names} } = require('${p}');`)
-            .replace(/export\s+default\s+function\s+([A-Za-z0-9_]+)/, 'function $1')
-            .replace(/export\s+default\s+([A-Za-z0-9_]+);?/, 'module.exports = $1;');
+                p.endsWith('.dolphin') ? '' : `const { ${names} } = require('${p}');`);
+        const modExp = nativeExports.TitanJSX.transformModuleExports(withRequires);
+        const clean = modExp.code;
         const fnMatch = clean.match(/function\s+([A-Za-z0-9_]+)/);
-        const exportName = fnMatch ? fnMatch[1] : null;
-        const wrapCode = `(function(require, module, exports, TitanJSX, TitanWidgets) {\n${clean}\nif (typeof ${exportName} !== 'undefined') { module.exports = ${exportName}; module.exports.default = ${exportName}; }\n})`;
+        const exportExpr = modExp.exportExpr || (fnMatch ? fnMatch[1] : null);
+        const exportTail = exportExpr
+            ? `\nconst __danpheExp = (typeof ${exportExpr} !== 'undefined') ? ${exportExpr} : undefined;\nif (__danpheExp !== undefined) { module.exports = __danpheExp; if (__danpheExp && (typeof __danpheExp === 'object' || typeof __danpheExp === 'function')) module.exports.default = __danpheExp; }\n`
+            : '';
+        const wrapCode = `(function(require, module, exports, TitanJSX, TitanWidgets) {\n${clean}${exportTail}\n})`;
         const fn = require('vm').runInThisContext(wrapCode, { filename });
         fn(module.require.bind(module), module, module.exports, nativeExports.TitanJSX, nativeExports.TitanWidgets);
     };
@@ -40,18 +43,25 @@ function compileEntryToLvgl(entry) {
     const { pipeline, TitanJSX, TitanWidgets, REGISTERS } = nativeExports;
     const rawCode = fs.readFileSync(entry, 'utf8');
     const transpiled = TitanJSX.transpileJSX(rawCode);
-    const cleanCode = transpiled
+    const withRequires = transpiled
         .replace(/import\s+([A-Za-z0-9_]+)\s+from\s+['"]([^'"]+)['"];?/g, (m, name, p) =>
             p.endsWith('.dolphin') ? '' : `const ${name} = require('${p}');`)
         .replace(/import\s*\{([^}]+)\}\s*from\s+['"]([^'"]+)['"];?/g, (m, names, p) =>
             p.endsWith('.dolphin') ? '' : `const { ${names} } = require('${p}');`)
-        .replace(/import\s+[\s\S]*?from\s+['"].*?['"];?/g, '')
-        .replace(/export\s+const\s+/g, 'const ')
-        .replace(/export\s+let\s+/g, 'let ')
-        .replace(/export\s+var\s+/g, 'var ')
-        .replace(/export\s+default\s+function\s+App\s*\(\)\s*\{/, 'function App() {');
+        .replace(/import\s+[\s\S]*?from\s+['"].*?['"];?/g, '');
+    const entryModExp = TitanJSX.transformModuleExports(withRequires);
+    const cleanCode = entryModExp.code;
+    const entryExportExpr = entryModExp.exportExpr;
 
     const TitanRegisters = require('../../registers/TitanRegisters');
+    // Page modules loaded via require() run outside the entry Function scope,
+    // so top-level reg(...) calls in pages resolve through globals
+    // (same approach as buildBundle's .jsx handler).
+    Object.assign(globalThis, REGISTERS, {
+        TitanRegisters,
+        reg: TitanRegisters.reg,
+        defineRegisters: TitanRegisters.defineRegisters,
+    });
     const ctx = {
         ...TitanJSX,
         ...TitanWidgets,
@@ -69,7 +79,10 @@ function compileEntryToLvgl(entry) {
             return require(mod);
         },
     };
-    const fn = new Function(...Object.keys(ctx), cleanCode + '\nreturn App();');
+    const entryReturn = entryExportExpr
+        ? `\nconst __danpheEntry = ${entryExportExpr};\nreturn typeof __danpheEntry === 'function' ? __danpheEntry() : __danpheEntry;`
+        : '\nreturn App();';
+    const fn = new Function(...Object.keys(ctx), cleanCode + entryReturn);
     const vnode = fn(...Object.values(ctx));
     return pipeline.toLvgl(vnode, 'MainScreen');
 }

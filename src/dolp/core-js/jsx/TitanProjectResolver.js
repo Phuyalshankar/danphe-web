@@ -124,54 +124,58 @@ class TitanProjectResolver {
     }
 
     static _extractReturnedJsx(source) {
+        let searchFrom = -1;
         const retIdx = source.indexOf('return');
-        if (retIdx === -1) return '';
+        if (retIdx !== -1 && source.indexOf('<', retIdx + 6) !== -1) {
+            searchFrom = retIdx + 6;
+        } else {
+            const arrowIdx = source.indexOf('=>');
+            if (arrowIdx !== -1) searchFrom = arrowIdx + 2;
+        }
+        if (searchFrom === -1) return '';
 
-        const parenStart = source.indexOf('(', retIdx + 6);
-        const tagStart = source.indexOf('<', retIdx + 6);
+        const tagStart = source.indexOf('<', searchFrom);
         if (tagStart === -1) return '';
 
-        if (parenStart !== -1 && parenStart < tagStart) {
-            // Balance JSX elements from the root tag. Parens/quotes inside
-            // JSX text (e.g. "1) ... 2) ...") must not affect extraction.
-            let elemDepth = 0;
-            let braceDepth = 0;
-            let i = tagStart;
-            while (i < source.length) {
-                const ch = source.charAt(i);
-                if (ch === '{') { braceDepth++; i++; continue; }
-                if (ch === '}') { braceDepth--; i++; continue; }
-                if (ch !== '<' || braceDepth !== 0) { i++; continue; }
-                const closing = source.charAt(i + 1) === '/';
-                let j = i + 1;
-                let inQuote = null;
-                let innerBrace = 0;
-                let selfClose = false;
-                while (j < source.length) {
-                    const cj = source.charAt(j);
-                    if (inQuote) {
-                        if (cj === inQuote && source.charAt(j - 1) !== '\\') inQuote = null;
-                    } else if (cj === '"' || cj === '\'') {
-                        inQuote = cj;
-                    } else if (cj === '{') {
-                        innerBrace++;
-                    } else if (cj === '}') {
-                        innerBrace--;
-                    } else if (cj === '>' && innerBrace === 0) {
-                        selfClose = source.charAt(j - 1) === '/';
-                        break;
-                    }
-                    j++;
+        // Balance JSX elements from the root tag. Parens/quotes inside
+        // JSX text (e.g. "1) ... 2) ...") must not affect extraction, and
+        // implicit-return arrow components stop before trailing `export default`.
+        let elemDepth = 0;
+        let braceDepth = 0;
+        let i = tagStart;
+        while (i < source.length) {
+            const ch = source.charAt(i);
+            if (ch === '{') { braceDepth++; i++; continue; }
+            if (ch === '}') { braceDepth--; i++; continue; }
+            if (ch !== '<' || braceDepth !== 0) { i++; continue; }
+            const closing = source.charAt(i + 1) === '/';
+            let j = i + 1;
+            let inQuote = null;
+            let innerBrace = 0;
+            let selfClose = false;
+            while (j < source.length) {
+                const cj = source.charAt(j);
+                if (inQuote) {
+                    if (cj === inQuote && source.charAt(j - 1) !== '\\') inQuote = null;
+                } else if (cj === '"' || cj === '\'') {
+                    inQuote = cj;
+                } else if (cj === '{') {
+                    innerBrace++;
+                } else if (cj === '}') {
+                    innerBrace--;
+                } else if (cj === '>' && innerBrace === 0) {
+                    selfClose = source.charAt(j - 1) === '/';
+                    break;
                 }
-                if (j >= source.length) break;
-                if (closing) elemDepth--;
-                else if (!selfClose) elemDepth++;
-                i = j + 1;
-                if (elemDepth === 0) {
-                    return source.slice(tagStart, i).trim();
-                }
+                j++;
             }
-            return source.slice(tagStart).trim();
+            if (j >= source.length) break;
+            if (closing) elemDepth--;
+            else if (!selfClose) elemDepth++;
+            i = j + 1;
+            if (elemDepth === 0) {
+                return source.slice(tagStart, i).trim();
+            }
         }
         return source.slice(tagStart).trim();
     }

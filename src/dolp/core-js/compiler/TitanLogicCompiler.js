@@ -43,7 +43,12 @@ const OP = Object.freeze({
     SCALE:      26, // pop outMax, outMin, inMax, inMin, val -> linear scaled
     TRIG_SIN:   27, // pop deg -> push round(sin(deg) * 1000)
     FMT_NUM:    28, // pop val; decimals, reg, slot, unitIdx -> format to reg,slot & lastStr
-    EMIT_TX:    29  // pop val; kind (0=tx,1=audio,2=nav), reg, slot
+    EMIT_TX:    29, // pop val; kind (0=tx,1=audio,2=nav), reg, slot
+    ARR_NEW:    30, // reg, slot -> initialize empty array
+    ARR_PUSH:   31, // pop val; reg, slot -> append val
+    ARR_SET:    32, // pop val, idx; reg, slot -> array[idx] = val
+    ARR_DEL:    33, // pop idx; reg, slot -> remove array[idx]
+    ARR_CLEAR:  34  // reg, slot -> clear array
 });
 
 const DRAW_OP = Object.freeze({
@@ -609,9 +614,12 @@ function encodePanelMeta(opcode, props = {}, resolveSymbolFn) {
         case PANEL_OP.CHART:
             return encodeSpecKv([['type', p.type || 'line'], ['u', p.unit || ''], ['minY', p.min], ['maxY', p.max], ['lim', typeof parsedLim === 'string' ? parsedLim : serializeListProp(parsedLim, ['value', 'label', 'color'], resolveSymbolFn)], ['ch', serializeListProp(p.channels, ['key', 'label', 'color', 'rx', 'slot', 'value'], resolveSymbolFn)], ['xl', Array.isArray(parsedXl) ? parsedXl.join(',') : (parsedXl || '')], ['modes', Array.isArray(parsedModes) ? parsedModes.join(',') : (parsedModes || '')], ['lbl', p.label || p.title || ''], ['data', Array.isArray(parsedData) ? (Array.isArray(parsedData[0]) ? parsedData.map(a => Array.isArray(a) ? a.join(',') : String(a)).join('|') : parsedData.join(',')) : (parsedData || '')]]);
         case PANEL_OP.DATA_TABLE: {
-            const parsedCols = parseJsPropValue(p.columns, resolveSymbolFn);
+            let parsedCols = parseJsPropValue(p.columns, resolveSymbolFn);
             const parsedRows = parseJsPropValue(p.rows, resolveSymbolFn);
-            return encodeSpecKv([['srch', p.searchable === false || p.searchable === 'false' ? '0' : '1'], ['sort', p.defaultSort || ''], ['dir', p.defaultDir || 'asc'], ['flt', serializeListProp(p.filters, ['key', 'label'], resolveSymbolFn)], ['cols', serializeListProp(parsedCols, ['key', 'label', 'align', 'pill'], resolveSymbolFn)], ['rows', typeof parsedRows === 'string' ? parsedRows : serializeListProp(parsedRows, Array.isArray(parsedCols) ? parsedCols.map(c => c.key || c) : ['a', 'b', 'c'], resolveSymbolFn)], ['lbl', p.label || p.title || ''], ['url', p.fetch || p.url || ''], ['ent', p.entity || p.collection || ''], ['crud', (p.editable || p.deletable || p.crud) ? '1' : '']]);
+            if ((!parsedCols || (Array.isArray(parsedCols) && parsedCols.length === 0)) && Array.isArray(parsedRows) && parsedRows.length > 0 && parsedRows[0] && typeof parsedRows[0] === 'object') {
+                parsedCols = Object.keys(parsedRows[0]).map((k) => ({ key: k, label: k.charAt(0).toUpperCase() + k.slice(1), align: 'left' }));
+            }
+            return encodeSpecKv([['var', p.variant || ''], ['srch', p.searchable === false || p.searchable === 'false' ? '0' : '1'], ['sort', p.defaultSort || ''], ['dir', p.defaultDir || 'asc'], ['flt', serializeListProp(p.filters, ['key', 'label'], resolveSymbolFn)], ['cols', serializeListProp(parsedCols, ['key', 'label', 'align', 'pill'], resolveSymbolFn)], ['rows', typeof parsedRows === 'string' ? parsedRows : serializeListProp(parsedRows, Array.isArray(parsedCols) ? parsedCols.map(c => c.key || c) : ['a', 'b', 'c'], resolveSymbolFn)], ['lbl', p.label || p.title || ''], ['url', p.fetch || p.url || ''], ['ent', p.entity || p.collection || ''], ['crud', (p.editable || p.deletable || p.crud) ? '1' : '']]);
         }
         case PANEL_OP.FLOW_GRAPH:
             return encodeSpecKv([['nodes', serializeListProp(p.nodes, ['id', 'label', 'icon', 'rx', 'slot', 'x', 'y', 'value', 'color'], resolveSymbolFn)], ['edges', serializeListProp(p.edges, ['from', 'to', 'rx', 'slot', 'color', 'label'], resolveSymbolFn)], ['lbl', p.label || p.title || '']]);

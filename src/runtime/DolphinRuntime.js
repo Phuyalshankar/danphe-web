@@ -71,20 +71,25 @@ function loadDolphinModules(customDir) {
  * Create a unified persistent async database store for any danphe-web app.
  */
 async function createAppStore(cfg = {}) {
-  const type = cfg.type || process.env.DANPHE_DB_TYPE || 'sqlite';
-  const dbCfg = type === 'sqlite'
-    ? { type, filePath: cfg.filePath || process.env.DANPHE_DB_FILE || path.join(process.cwd(), 'danphe_app.sqlite') }
+  const type = cfg.type || process.env.DANPHE_DB_TYPE || 'titan';
+  const localFiles = { titan: 'titan_data.wal', sqlite: 'danphe_app.sqlite' };
+  const dbCfg = localFiles[type]
+    ? { type, filePath: cfg.filePath || process.env.DANPHE_DB_FILE || path.join(process.cwd(), localFiles[type]) }
     : { type, url: cfg.url || process.env.DANPHE_DB_URL || '', dbName: cfg.dbName || process.env.DANPHE_DB_NAME };
 
-  const mods = loadDolphinModules(cfg.dolphinServerDir);
-  if (mods && typeof mods.createDatabase === 'function') {
-    const db = await mods.createDatabase(dbCfg);
-    db._backend = 'dolphin-db-adapters';
-    return db;
+  // Canonical embedded Titan engine lives in danphe-web's ExternalDB.
+  // The optional C++ sidecar (dolphin-server db_adapters) has no 'titan' backend — route titan here.
+  if (type !== 'titan') {
+    const mods = loadDolphinModules(cfg.dolphinServerDir);
+    if (mods && typeof mods.createDatabase === 'function') {
+      const db = await mods.createDatabase(dbCfg);
+      db._backend = 'dolphin-db-adapters';
+      return db;
+    }
   }
   const { createDatabase } = require('../database/ExternalDB');
   const db = await createDatabase(dbCfg);
-  db._backend = 'external-db';
+  db._backend = type === 'titan' ? 'titan-embedded' : 'external-db';
   return db;
 }
 

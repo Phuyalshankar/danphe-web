@@ -10,9 +10,16 @@ function resolveRouteAction(props, rxReg, resolveRouteIndex) {
     const notPageAttr = props.notPage !== undefined ? props.notPage : props.hideOn;
     const routeFetchAttr = (props.fetch !== undefined && String(props.fetch).trim()) ? String(props.fetch).trim() : '';
     const fetchSuffix = routeFetchAttr ? `|fetch:${routeFetchAttr}` : '';
+    const rawRail = props.rightRail !== undefined ? props.rightRail : props.rightrail;
+    const railSuffix = (rawRail === false || rawRail === 'false' || rawRail === 0 || rawRail === '0')
+        ? '|rightrail:off'
+        : ((rawRail === true || rawRail === 'true' || rawRail === 1 || rawRail === '1') ? '|rightrail:on' : '');
+    const metaSuffix = `${fetchSuffix}${railSuffix}`;
 
     if (pageAttr === undefined && notPageAttr === undefined) {
-        return routeFetchAttr ? { action: `fetch:${routeFetchAttr}` } : null;
+        if (routeFetchAttr) return { action: `fetch:${routeFetchAttr}${railSuffix}` };
+        if (railSuffix) return { action: railSuffix.substring(1) };
+        return null;
     }
 
     const routeReg = (rxReg > 0) ? rxReg : 10;
@@ -27,7 +34,7 @@ function resolveRouteAction(props, rxReg, resolveRouteIndex) {
         return {
             bindReg,
             page: String(exList[0]),
-            action: `page:${routeReg}:!${exList.join(',')}${fetchSuffix}`
+            action: `page:${routeReg}:!${exList.join(',')}${metaSuffix}`
         };
     }
 
@@ -40,7 +47,7 @@ function resolveRouteAction(props, rxReg, resolveRouteIndex) {
     return {
         bindReg,
         page: String(inList[0]),
-        action: `page:${routeReg}:${inList.join(',')}${fetchSuffix}`
+        action: `page:${routeReg}:${inList.join(',')}${metaSuffix}`
     };
 }
 

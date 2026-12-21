@@ -1,0 +1,49 @@
+{
+  "name": "solar",
+  "board": "esp8266",
+  "sketchTemplate": "esp8266",
+  "wifi": {
+    "apSsid": "Danphe-Solar-NodeMCU",
+    "apPass": "12345678",
+    "staSsid": "",
+    "staPass": ""
+  },
+  "database": {
+    "enabled": true,
+    "engine": "titan",
+    "file": "D:/danphe-solar-app/titan_data.wal",
+    "route": "/titan_data.wal",
+    "targetPath": "/titan_data.wal",
+    "seed": true
+  },
+  "assets": [
+    {
+      "id": "index_html_gz",
+      "file": "D:/dolphin-cpp/solar-nodemcu/captured/index.html",
+      "gzip": true,
+      "route": "/",
+      "contentType": "text/html; charset=utf-8"
+    },
+    {
+      "id": "dolphincss_gz",
+      "file": "D:/dolphin-cpp/solar-nodemcu/captured/dolphincss.css",
+      "gzip": true,
+      "route": "/dolphincss.css",
+      "contentType": "text/css; charset=utf-8"
+    },
+    {
+      "id": "server_dolp",
+      "file": "D:/danphe-dolp-server/dist/scada.server.dolp",
+      "gzip": false,
+      "route": "/server.dolp",
+      "contentType": "application/octet-stream"
+    },
+    {
+      "id": "app_dolp",
+      "file": "D:/danphe-native-pro/android/app/src/main/assets/app.dolp",
+      "gzip": false,
+      "route": "/app.dolp",
+      "contentType": "application/octet-stream"
+    }
+  ]
+}

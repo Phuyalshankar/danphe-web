@@ -387,7 +387,10 @@ function renderDataTable(props, extraStyle, escapeFn) {
         const p = c.split(':');
         return { key: p[0] || '', label: p[1] || p[0] || '', align: p[2] || 'left', pill: p[3] === '1' || p[3] === 'true' };
     });
-    const rows = (kv.rows || '').split('\n').filter(Boolean).map((r) => r.split('|'));
+    const rawRows = kv.rows || '';
+    const rows = (rawRows.indexOf('\n') !== -1 || rawRows.indexOf('|') !== -1)
+        ? rawRows.split('\n').filter(Boolean).map((r) => r.split('|'))
+        : rawRows.split(',').filter(Boolean).map((r) => r.split(':'));
     const hdrTitle = kv.lbl ? `<div class="pw-hdr"><span class="pw-title">${esc(kv.lbl)}</span></div>` : '';
     const srchHtml = kv.srch === '0' ? '' : `<input type="text" class="pt-search" placeholder="Search rows..." style="width:100%;margin-bottom:8px;padding:8px 12px;border-radius:8px;background:#0f172a;color:#f8fafc;border:1px solid #334155;min-height:42px;"/>`;
     const fltHtml = kv.flt ? `<div class="pt-filters" style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;"><button type="button" class="panel-chip active" data-flt="">All</button>${kv.flt.split(',').filter(Boolean).map((f) => { const p = f.split(':'); return `<button type="button" class="panel-chip" data-flt="${esc(p[0])}">${esc(p[1] || p[0])}</button>`; }).join('')}</div>` : '';
@@ -404,7 +407,18 @@ function renderDataTable(props, extraStyle, escapeFn) {
     }).join('')}</tr>`).join('');
     const entAttr = kv.ent ? ` data-entity="${esc(kv.ent)}"` : '';
     const crudAttr = kv.crud === '1' ? ' data-crud="1"' : '';
-    return `<div class="panel-widget panel-datatable ${escapeFn(props.className || '')}" data-panel-op="0x5A" data-panel-spec="${esc(spec)}"${entAttr}${crudAttr} data-rx="${esc(rx)}" data-slot="${rxSlotNum(props)}" style="${escapeFn(extraStyle)}">${hdrTitle}${srchHtml}${fltHtml}<div style="overflow-x:auto;"><table class="panel-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div></div>`;
+    if (kv.var === 'cards') {
+        const cardsHtml = rows.map((r) => {
+            const fields = cols.map((c, i) => {
+                const txt = r[i] || '';
+                if (i === 0) return `<div style="font-size:16px;font-weight:700;color:#f8fafc;">${esc(txt)}</div>`;
+                return `<div style="font-size:13px;color:#cbd5e1;"><span style="color:#94a3b8;">${esc(c.label)}:</span> ${esc(txt)}</div>`;
+            }).join('');
+            return `<div class="card" style="background:rgba(30,41,59,0.9);border:1px solid #334155;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:4px;">${fields}</div>`;
+        }).join('');
+        return `<div class="panel-widget panel-datatable panel-cards ${escapeFn(props.className || '')}" data-panel-op="0x5A" data-panel-spec="${esc(spec)}"${entAttr}${crudAttr} data-rx="${esc(rx)}" data-slot="${rxSlotNum(props)}"${rxNameAttr(props)} style="${escapeFn(extraStyle)}">${hdrTitle}${srchHtml}${fltHtml}<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;">${cardsHtml}</div></div>`;
+    }
+    return `<div class="panel-widget panel-datatable ${escapeFn(props.className || '')}" data-panel-op="0x5A" data-panel-spec="${esc(spec)}"${entAttr}${crudAttr} data-rx="${esc(rx)}" data-slot="${rxSlotNum(props)}"${rxNameAttr(props)} style="${escapeFn(extraStyle)}">${hdrTitle}${srchHtml}${fltHtml}<div style="overflow-x:auto;"><table class="panel-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div></div>`;
 }
 
 function flowIconGlyph(iconKey, cx, cy, col) {
@@ -758,6 +772,30 @@ function getClientRuntimeScript() {
             var newSpec = Object.keys(kv).map(function(k){ return k + '=' + String(kv[k]).split('%').join('%25').split(';').join('%3B').split('=').join('%3D'); }).join(';');
             el.setAttribute('data-panel-spec', newSpec);
             redrawChartBox(el);
+          } else if (op === '0x5A' && el.classList.contains('panel-cards')) {
+            var specA = el.getAttribute('data-panel-spec') || '';
+            var kvA = TitanLogicCompiler.decodeMetaSpec(specA);
+            var rawR = String(val === undefined || val === null ? '' : val);
+            kvA.rows = rawR;
+            var colsA = (kvA.cols || '').split(',').filter(Boolean).map(function(c){
+              var p = c.split(':'); return { key: p[0] || '', label: p[1] || p[0] || '' };
+            });
+            var rowsA = (rawR.indexOf('\\n') !== -1 || rawR.indexOf('|') !== -1)
+              ? rawR.split('\\n').filter(Boolean).map(function(r){ return r.split('|'); })
+              : rawR.split(',').filter(Boolean).map(function(r){ return r.split(':'); });
+            var grid = el.lastElementChild;
+            if (grid) {
+              grid.innerHTML = rowsA.map(function(r){
+                var body = colsA.map(function(c, i){
+                  var txt = r[i] || '';
+                  if (i === 0) return '<div style="font-size:16px;font-weight:700;color:#f8fafc;">' + esc(txt) + '</div>';
+                  return '<div style="font-size:13px;color:#cbd5e1;"><span style="color:#94a3b8;">' + esc(c.label) + ':</span> ' + esc(txt) + '</div>';
+                }).join('');
+                return '<div class="card" style="background:rgba(30,41,59,0.9);border:1px solid #334155;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:4px;">' + body + '</div>';
+              }).join('');
+            }
+            var encSpec = Object.keys(kvA).map(function(k){ return k + '=' + String(kvA[k]).split('%').join('%25').split(';').join('%3B').split('=').join('%3D'); }).join(';');
+            el.setAttribute('data-panel-spec', encSpec);
           }
         });
       };

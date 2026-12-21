@@ -39,7 +39,12 @@ const OP = Object.freeze({
     SCALE:      26, // pop outMax, outMin, inMax, inMin, val -> push linear scaled
     TRIG_SIN:   27, // pop deg -> push round(sin(deg) * 1000)
     FMT_NUM:    28, // pop val; decimals, reg, slot, unitIdx -> format string to reg,slot & lastStr
-    EMIT_TX:    29  // pop val; kind (0=tx,1=audio,2=nav), reg, slot
+    EMIT_TX:    29, // pop val; kind (0=tx,1=audio,2=nav), reg, slot
+    ARR_NEW:    30, // reg, slot -> initialize empty array
+    ARR_PUSH:   31, // pop val; reg, slot -> append val
+    ARR_SET:    32, // pop val, idx; reg, slot -> array[idx] = val
+    ARR_DEL:    33, // pop idx; reg, slot -> remove array[idx]
+    ARR_CLEAR:  34  // reg, slot -> clear array
 });
 
 const DRAW_OP = Object.freeze({
@@ -434,6 +439,44 @@ class LogicParser {
             this.match('op', ')');
             this.recordRead(ref);
             this.ops.push(OP.ARR_GET, ref.reg, ref.slot);
+            return;
+        }
+        if (fnName === 'arrNew') {
+            const ref = this.parseRegArg();
+            this.match('op', ')');
+            this.ops.push(OP.ARR_NEW, ref.reg, ref.slot);
+            return;
+        }
+        if (fnName === 'arrPush') {
+            const ref = this.parseRegArg();
+            this.match('op', ',');
+            this.parseTernary();
+            this.match('op', ')');
+            this.ops.push(OP.ARR_PUSH, ref.reg, ref.slot);
+            return;
+        }
+        if (fnName === 'arrSet') {
+            const ref = this.parseRegArg();
+            this.match('op', ',');
+            this.parseTernary();
+            this.match('op', ',');
+            this.parseTernary();
+            this.match('op', ')');
+            this.ops.push(OP.ARR_SET, ref.reg, ref.slot);
+            return;
+        }
+        if (fnName === 'arrDel') {
+            const ref = this.parseRegArg();
+            this.match('op', ',');
+            this.parseTernary();
+            this.match('op', ')');
+            this.ops.push(OP.ARR_DEL, ref.reg, ref.slot);
+            return;
+        }
+        if (fnName === 'arrClear') {
+            const ref = this.parseRegArg();
+            this.match('op', ')');
+            this.ops.push(OP.ARR_CLEAR, ref.reg, ref.slot);
             return;
         }
         if (fnName === 'loadStr') {
@@ -878,10 +921,15 @@ function encodePanelMeta(opcode, props = {}, resolveSymbolFn) {
             ]);
         }
         case PANEL_OP.DATA_TABLE: {
-            const cols = typeof p.columns === 'string' ? p.columns : serializeListProp(p.columns, ['key', 'label', 'align', 'pill']);
+            let colList = p.columns;
+            if ((!colList || (Array.isArray(colList) && colList.length === 0)) && Array.isArray(p.rows) && p.rows.length > 0 && p.rows[0] && typeof p.rows[0] === 'object') {
+                colList = Object.keys(p.rows[0]).map((k) => ({ key: k, label: k.charAt(0).toUpperCase() + k.slice(1), align: 'left' }));
+            }
+            const cols = typeof colList === 'string' ? colList : serializeListProp(colList, ['key', 'label', 'align', 'pill']);
             const flt = typeof p.filters === 'string' ? p.filters : serializeListProp(p.filters, ['key', 'label']);
-            const rows = typeof p.rows === 'string' ? p.rows : serializeListProp(p.rows, Array.isArray(p.columns) ? p.columns.map(c => c.key || c) : ['a', 'b', 'c']);
+            const rows = typeof p.rows === 'string' ? p.rows : serializeListProp(p.rows, Array.isArray(colList) ? colList.map(c => c.key || c) : ['a', 'b', 'c']);
             return encodeSpecKv([
+                ['var', p.variant || ''],
                 ['srch', p.searchable === false || p.searchable === 'false' ? '0' : '1'],
                 ['sort', p.defaultSort || ''],
                 ['dir', p.defaultDir || 'asc'],

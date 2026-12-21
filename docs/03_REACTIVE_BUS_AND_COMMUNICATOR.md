@@ -55,21 +55,28 @@ Byte 4..5: Slot Value / Integer Payload (16-bit Signed, Big-Endian)
 
 ## ३. सिरियल स्ट्रिम प्रोसेसिङ (`TitanCommunicatorServer.js`)
 
-सर्भरले सिरियल चंकहरूलाई यसरी बाइट-बाई-बाइट बटुलेर लाइन फ्रेममा डिकोड गर्छ:
+सर्भरले सिरियल चंकहरूलाई बाइट accumulator मा जोडेर **टाइटन-बस बाइनरी फ्रेम** फ्रेम-बाई-फ्रेम डिकोड गर्छ (टुक्रिएर आएको प्याकेट पनि पुनः जोडिन्छ):
 
 ```javascript
 // TitanCommunicatorServer.js
 _handleSerialChunk(chunk) {
-  this.serialBuffer += chunk.toString('utf8');
+  const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+  this.serialRxBuffer = this.serialRxBuffer.length
+    ? Buffer.concat([this.serialRxBuffer, bytes]) : bytes;
 
-  let nlIdx;
-  while ((nlIdx = this.serialBuffer.indexOf('\n')) !== -1) {
-    const line = this.serialBuffer.slice(0, nlIdx).trim();
-    this.serialBuffer = this.serialBuffer.slice(nlIdx + 1);
-    this._handleSerialLine(line);
+  const buf = this.serialRxBuffer;
+  let offset = 0;
+  while (offset < buf.length) {
+    // 'SI' (0x5349) 6-byte SISO → writeRegister(reg, int16 val)
+    // 'SS' (0x5353) 7-byte secure SISO → token-XOR unmask → writeRegister
+    // 'TB' (0x5442) 24-byte macro → emit 'serial-macro'
+    // अन्य byte → resync
   }
+  this.serialRxBuffer = Buffer.from(buf.subarray(offset));
 }
 ```
+
+बाहिर पठाउँदा (TX) पनि ६-बाइट SISO प्याकेट (`'SI'` + reg BE + val int16 BE) पठाइन्छ — अर्थात् सर्भर, मोबाइल, वेब र भौतिक MCU सबै एउटै टाइटन-बस बाइनरी प्रोटोकल बोल्छन्।
 
 ---
 

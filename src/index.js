@@ -60,9 +60,9 @@ if (require.extensions && !require.extensions['.jsx']) {
       cjsCode = TitanJSX.transpileJSX(content);
     }
 
-    cjsCode = cjsCode
-      .replace(/export\s+default\s+function\s+([A-Za-z0-9_]+)/g, 'function $1')
-      .replace(/export\s+default\s+([A-Za-z0-9_]+);?/g, 'module.exports = $1;')
+    const { TitanJSX: _titanJsxRef } = require('./core');
+    const modExp = _titanJsxRef.transformModuleExports(cjsCode);
+    cjsCode = modExp.code
       .replace(/import\s+([A-Za-z0-9_]+)\s+from\s+['"]([^'"]+)['"];?/g, (m, name, p) => {
         let reqPath = p;
         if (!p.endsWith('.js') && !p.endsWith('.jsx') && !p.endsWith('.dolphin')) {
@@ -81,10 +81,14 @@ if (require.extensions && !require.extensions['.jsx']) {
         }
         return `const { ${names} } = require('${reqPath.replace(/\\/g, '/')}');`;
       });
-    
-    const fnMatch = content.match(/export\s+default\s+function\s+([A-Za-z0-9_]+)/) || content.match(/function\s+([A-Za-z0-9_]+)/);
-    if (fnMatch && fnMatch[1]) {
-      cjsCode += `\nif (!module.exports || typeof module.exports !== "function") module.exports = ${fnMatch[1]};`;
+
+    if (modExp.exportExpr) {
+      cjsCode += `\nif (typeof ${modExp.exportExpr} !== 'undefined') { module.exports = ${modExp.exportExpr}; if (${modExp.exportExpr} && (typeof ${modExp.exportExpr} === 'object' || typeof ${modExp.exportExpr} === 'function')) module.exports.default = ${modExp.exportExpr}; }`;
+    } else {
+      const fnMatch = content.match(/export\s+default\s+function\s+([A-Za-z0-9_]+)/) || content.match(/function\s+([A-Za-z0-9_]+)/);
+      if (fnMatch && fnMatch[1]) {
+        cjsCode += `\nif (!module.exports || typeof module.exports !== "function") module.exports = ${fnMatch[1]};`;
+      }
     }
     module._compile(cjsCode, filename);
   };

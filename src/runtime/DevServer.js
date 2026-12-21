@@ -43,6 +43,27 @@ try {
     } catch (_) {}
 }
 
+// MCU `.dolp` flash module (self-contained in danphe-web/mcu).
+let mcu = null;
+try { mcu = require('../../mcu'); } catch (_) { mcu = null; }
+
+/** Pick the default MCU project dir (env, watchDir, or sibling project with mcu.flash.json). */
+function defaultMcuProjectDir(watchDir) {
+    const candidates = [];
+    if (process.env.DANPHE_MCU_PROJECT) candidates.push(process.env.DANPHE_MCU_PROJECT);
+    if (watchDir) {
+        candidates.push(watchDir);
+        const parent = path.dirname(watchDir);
+        for (const name of ['danphe-solar-app', 'solar-app']) candidates.push(path.join(parent, name));
+    }
+    for (const dir of candidates) {
+        try {
+            if (dir && (fs.existsSync(path.join(dir, 'mcu.flash.json')) || fs.existsSync(path.join(dir, 'flash.json')))) return dir;
+        } catch (_) {}
+    }
+    return process.env.DANPHE_MCU_PROJECT || watchDir || '';
+}
+
 class DolphinServer extends EventEmitter {
     constructor(options = {}) {
         super();
@@ -99,23 +120,8 @@ class DolphinServer extends EventEmitter {
                         continue;
                     }
 
-                    // 3. ⚡ Titan-Bus Stream: 'TB' (0x5442) - Supports both 6-byte register frames & 24-byte macro packets
+                    // 3. ⚡ Titan-Bus Macro Stream: 'TB' (0x5442) - ALWAYS the 24-byte macro packet
                     if (accumulated[0] === 0x54 && accumulated[1] === 0x42) {
-                        // Macro frames carry TITAN_VER (0x02) at [2]; 6-byte TB register
-                        // packets carry the register number there. Version byte wins:
-                        // macro packets wait for the full 24-byte header.
-                        const isMacro = accumulated.length >= 3 && accumulated[2] === 0x02;
-                        if (!isMacro && accumulated.length >= 6) {
-                            const reg = accumulated.readUInt16BE(2);
-                            const val = accumulated.readInt16BE(4);
-                            const sisoPacket = accumulated.slice(0, 6);
-                            accumulated = accumulated.slice(6);
-
-                            this.emit('sisoPacket', { id, reg, val, raw: sisoPacket });
-                            continue;
-                        }
-
-                        // Otherwise 24-byte macro packet
                         if (accumulated.length < 24) break;
                         const payLen = accumulated.readUInt32BE(12);
                         if (accumulated.length < 24 + payLen) break;
@@ -206,11 +212,29 @@ class DolphinServer extends EventEmitter {
         try { this.compatServer.close(); } catch (_) {}
     }
 
+    _unwrapFullReload(data, opcode) {
+        if (opcode === 0x01 && data && data.length >= 28 &&
+            data[0] === 0x44 && data[1] === 0x4F && data[2] === 0x4C && data[3] === 0x50) {
+            const count = data.readUInt16LE(8);
+            const layoutOff = data.readUInt32LE(10);
+            const metaOff = data.readUInt32LE(14);
+            const metaLen = data.readUInt32LE(18);
+            const layoutLen = count * 24;
+            if (layoutOff + layoutLen <= data.length && metaOff + metaLen <= data.length) {
+                const prefix = Buffer.alloc(4);
+                prefix.writeUInt32LE(layoutLen, 0);
+                return Buffer.concat([prefix, data.slice(layoutOff, layoutOff + layoutLen), data.slice(metaOff, metaOff + metaLen)]);
+            }
+        }
+        return data;
+    }
+
     sendToDevice(id, data, opcode) {
+        const outData = this._unwrapFullReload(data, opcode);
         const header = Buffer.alloc(5);
         header.writeUInt8(opcode, 0);
-        header.writeUInt32LE(data ? data.length : 0, 1);
-        const payload = data ? Buffer.concat([header, data]) : header;
+        header.writeUInt32LE(outData ? outData.length : 0, 1);
+        const payload = outData ? Buffer.concat([header, outData]) : header;
 
         if (id) {
             const device = this.devices.get(id);
@@ -262,10 +286,11 @@ class DolphinServer extends EventEmitter {
 
     broadcast(data, opcode, excludeId = null) {
         let sent = 0;
+        const outData = this._unwrapFullReload(data, opcode);
         const header = Buffer.alloc(5);
         header.writeUInt8(opcode, 0);
-        header.writeUInt32LE(data ? data.length : 0, 1);
-        const payload = data ? Buffer.concat([header, data]) : header;
+        header.writeUInt32LE(outData ? outData.length : 0, 1);
+        const payload = outData ? Buffer.concat([header, outData]) : header;
 
         for (const [id, dev] of this.devices.entries()) {
             if (excludeId && id === excludeId) continue;
@@ -549,6 +574,13 @@ class DevServer extends EventEmitter {
                 return;
             }
 
+            // 1b. Official titan-bus / titan-bus-udp Reactive CRUD (onCrud):
+            // 0x2A (RX_INGEST), 0x2C (DOC_UPDATE), 0x2D (DOC_DELETE) with JSON { col, data }
+            if (cmd === 0x2A || cmd === 0x2C || cmd === 0x2D) {
+                const payloadBuf = raw.slice(24, 24 + payLen);
+                this._handleTitanCrud(cmd, payloadBuf, sender).catch(() => {});
+            }
+
             // 2. Direct P2P Routing by Target Extension
             if (target > 0) {
                 if (target === sender && sender > 0) {
@@ -713,6 +745,47 @@ class DevServer extends EventEmitter {
                 });
         }
         return this._flipStorePromise;
+    }
+
+    // ⚡ Official titan-bus / titan-bus-udp in-wire CRUD commit (0x2A / 0x2C / 0x2D)
+    // Payload: JSON { col, data } — merges by _id (Primary Key) to prevent duplicate entries.
+    async _handleTitanCrud(cmd, payloadBuf, senderId) {
+        try {
+            const parsed = JSON.parse(payloadBuf.toString('utf8'));
+            if (!parsed || (parsed.col === undefined && parsed.data === undefined)) return false;
+            const col = String(parsed.col || 'default').trim() || 'default';
+            const data = (parsed.data && typeof parsed.data === 'object') ? { ...parsed.data } : null;
+            if (!data) return false;
+
+            const store = await this._getFlipStore();
+            const docId = data._id || data.id || data.deviceId || null;
+
+            if (cmd === 0x2D) {
+                if (docId) await store.remove(col, String(docId));
+            } else {
+                let existing = null;
+                if (docId) {
+                    const rawDb = store && (store.db || store);
+                    if (rawDb && typeof rawDb.get === 'function') {
+                        const hit = rawDb.get(String(docId));
+                        if (hit && hit._col === col) existing = hit;
+                    }
+                }
+                const merged = { ...(existing || {}), ...data };
+                if (docId) merged._id = String(docId);
+                await store.put(col, merged);
+            }
+
+            const docs = await store.find(col);
+            this._flipSeed = this._flipSeed || {};
+            this._flipSeed[col] = docs;
+            this._pushSse(JSON.stringify({ type: 'patch', key: col, value: docs }));
+            console.log(`⚡ [TitanBus CRUD] 0x${cmd.toString(16).toUpperCase()} col=${col} id=${docId || '(new)'} sender=#${senderId}`);
+            return true;
+        } catch (e) {
+            console.warn(`⚠️ [TitanBus CRUD] invalid 0x${cmd.toString(16).toUpperCase()} payload: ${e.message}`);
+            return false;
+        }
     }
 
     // 🎴 Default FlipCard CRUD delegation: target:save|update|delete|add:<collection>:<id>
@@ -940,9 +1013,12 @@ class DevServer extends EventEmitter {
 
             const _route = req.url.split('?')[0];
             const _authEnforced = Boolean(process.env.DANPHE_AUTH_TOKEN || this.authVerifier);
+            // The dev console (`/dashboard`, `/admin`) and its own status feed
+            // (`/api/status`, `/dolphin/server`) always open directly on the port for any
+            // app (solar or plain web) — same as danphe-native. App-level JWT/RBAC gates
+            // the app itself (its actions, uploads and event stream), not this console.
             const _sensitive = (req.method === 'POST' && ((_route === '/action' && !this.beforeAction) || _route === '/upload' || _route === '/api/upload')) ||
-                               (req.method === 'GET' && (_route === '/dashboard' || _route === '/admin' ||
-                                 (_authEnforced && (((!this.publicSse && (_route === '/sse' || _route === '/events'))) || _route === '/api/status' || _route === '/dolphin/server'))));
+                               (req.method === 'GET' && (_authEnforced && (!this.publicSse && (_route === '/sse' || _route === '/events'))));
             if (_sensitive && !isAuthorized(req)) {
                 cors(res);
                 res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -993,9 +1069,19 @@ class DevServer extends EventEmitter {
                 const html = this._renderWebApp('home');
                 res.writeHead(200, {
                     'Content-Type': 'text/html; charset=utf-8',
-                    'Content-Length': Buffer.byteLength(html)
+                    'Content-Length': Buffer.byteLength(html),
+                    'Cache-Control': 'no-cache, no-store, must-revalidate',
+                    'Pragma': 'no-cache',
+                    'Expires': '0'
                 });
                 res.end(html);
+                return;
+            }
+
+            // TitanDB Admin Console (/db & /api/db/*)
+            if (url === '/db' || url === '/api/db' || url.startsWith('/api/db/')) {
+                const { handleDbAdminRequest } = require('../db/DbAdminHandler');
+                handleDbAdminRequest(req, res, req.url, this);
                 return;
             }
 
@@ -1016,7 +1102,10 @@ class DevServer extends EventEmitter {
                 const html = this._renderWebApp('home');
                 res.writeHead(200, {
                     'Content-Type': 'text/html; charset=utf-8',
-                    'Content-Length': Buffer.byteLength(html)
+                    'Content-Length': Buffer.byteLength(html),
+                    'Cache-Control': 'no-cache, no-store, must-revalidate',
+                    'Pragma': 'no-cache',
+                    'Expires': '0'
                 });
                 res.end(html);
                 return;
@@ -1067,6 +1156,141 @@ class DevServer extends EventEmitter {
                     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
                     res.end('ThorVG / LVGL C++ code not found in src/embedded/danphe_thorvg_screen.cpp');
                 }
+                return;
+            }
+
+            // 3B. 🛠️ MCU `.dolp` Flash Hub — supported boards
+            if (url === '/api/mcu/boards') {
+                cors(res);
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({
+                    boards: mcu ? mcu.listBoards() : [],
+                    bundleCapable: mcu ? mcu.BUNDLE_CAPABLE : [],
+                    tool: mcu ? mcu.ARDUINO_CLI : 'arduino-cli',
+                    ready: Boolean(mcu)
+                }));
+                return;
+            }
+
+            // 3C. 🛠️ MCU `.dolp` Flash Hub — serial (COM) ports
+            if (url === '/api/mcu/ports') {
+                cors(res);
+                if (!mcu) {
+                    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                    res.end(JSON.stringify({ ports: [], error: 'mcu module unavailable' }));
+                    return;
+                }
+                mcu.listSerialPorts().then(ports => {
+                    cors(res);
+                    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                    res.end(JSON.stringify({ ports }));
+                }).catch(err => {
+                    cors(res);
+                    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                    res.end(JSON.stringify({ ports: [], error: err.message }));
+                });
+                return;
+            }
+
+            // 3D. 🛠️ MCU `.dolp` Flash Hub — bake + compile (+ upload), NDJSON log stream
+            if ((url === '/api/mcu/flash' || url === '/api/mcu/build') && req.method === 'POST') {
+                const compileOnly = url === '/api/mcu/build';
+                let body = '';
+                let tooLarge = false;
+                req.on('data', chunk => {
+                    body += chunk;
+                    if (body.length > 256 * 1024) tooLarge = true;
+                });
+                req.on('end', async () => {
+                    cors(res);
+                    if (tooLarge) {
+                        res.writeHead(413, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ ok: false, error: 'PAYLOAD_TOO_LARGE' }));
+                        return;
+                    }
+                    if (!mcu) {
+                        res.writeHead(500, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ ok: false, error: 'mcu module unavailable' }));
+                        return;
+                    }
+                    let payload;
+                    try { payload = JSON.parse(body || '{}'); } catch (err) {
+                        res.writeHead(400, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ ok: false, error: 'INVALID_JSON' }));
+                        return;
+                    }
+
+                    res.writeHead(200, {
+                        'Content-Type': 'application/x-ndjson; charset=utf-8',
+                        'Cache-Control': 'no-cache, no-store, must-revalidate',
+                        'Connection': 'keep-alive'
+                    });
+                    const send = (obj) => {
+                        if (res.writableEnded) return;
+                        try { res.write(JSON.stringify(obj) + '\n'); } catch (_) {}
+                    };
+                    const log = (line, stream) => send({ type: 'log', stream: stream || 'out', line });
+
+                    send({ type: 'start', action: compileOnly ? 'build' : 'flash', board: payload.board || null, port: payload.port || null });
+                    try {
+                        let projectDir = payload.projectDir || this.watchDir;
+                        if (!payload.config && !fs.existsSync(path.join(projectDir, 'mcu.flash.json')) && !fs.existsSync(path.join(projectDir, 'flash.json'))) {
+                            const fallback = defaultMcuProjectDir(this.watchDir);
+                            if (fallback && fallback !== projectDir) {
+                                log(`No mcu.flash.json in ${projectDir} - using ${fallback}`);
+                                projectDir = fallback;
+                            }
+                        }
+                        const built = await mcu.flashFirmware({
+                            projectDir,
+                            config: payload.config || undefined,
+                            board: payload.board || undefined,
+                            port: payload.port || undefined,
+                            compileOnly,
+                            log
+                        });
+                        send({
+                            type: 'done',
+                            ok: true,
+                            name: built.name,
+                            board: built.board.name,
+                            sketchDir: built.sketchDir,
+                            totalBytes: built.totalBytes,
+                            assets: built.assets.map(a => ({
+                                route: a.route,
+                                source: path.basename(a.file),
+                                bytes: a.bytes.length,
+                                gzip: a.gzip,
+                                dls1: a.magic,
+                                kind: a.kind || 'asset',
+                                engine: a.engine
+                            })),
+                            bundle: built.bundle ? {
+                                bytes: built.bundle.bytes,
+                                sections: built.bundle.sections.map(s => s.name),
+                                ui: built.bundle.ui,
+                                registers: built.bundle.registers,
+                                rules: built.bundle.rules,
+                                routes: built.bundle.routes,
+                                tables: built.bundle.tables,
+                                sqlSchema: built.bundle.sqlSchema,
+                                database: built.bundle.database
+                            } : null,
+                            database: built.database ? {
+                                engine: built.database.engine,
+                                file: built.database.file ? path.basename(built.database.file) : null,
+                                bytes: built.database.bytes || built.database.sourceSize,
+                                route: built.database.route,
+                                targetPath: built.database.targetPath,
+                                seed: built.database.seed
+                            } : null
+                        });
+                    } catch (err) {
+                        send({ type: 'done', ok: false, error: err.message });
+                    } finally {
+                        res.end();
+                    }
+                });
                 return;
             }
 
@@ -1364,7 +1588,10 @@ class DevServer extends EventEmitter {
                 const html = this._renderWebApp(cleanUrl.split('/').filter(Boolean)[0] || 'home');
                 res.writeHead(200, {
                     'Content-Type': 'text/html; charset=utf-8',
-                    'Content-Length': Buffer.byteLength(html)
+                    'Content-Length': Buffer.byteLength(html),
+                    'Cache-Control': 'no-cache, no-store, must-revalidate',
+                    'Pragma': 'no-cache',
+                    'Expires': '0'
                 });
                 res.end(html);
                 return;
@@ -1708,6 +1935,81 @@ class DevServer extends EventEmitter {
       font-style: italic;
     }
 
+    /* MCU dolp Flash Hub */
+    .mcu-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+      gap: 1rem;
+    }
+
+    .mcu-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      /* Grid items default to min-width:auto, so long <option>/path text
+         stretches the column into a "long strip" and breaks the row. */
+      min-width: 0;
+    }
+
+    .mcu-field span {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mcu-field select,
+    .mcu-field input {
+      background: rgba(2, 6, 23, 0.7);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 0.7rem 0.85rem;
+      color: var(--text-main);
+      font-size: 1rem;
+      font-family: inherit;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mcu-actions {
+      display: flex;
+      gap: 12px;
+      margin-top: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .mcu-actions .btn {
+      width: auto;
+      margin-top: 0;
+      padding: 0.85rem 1.4rem;
+      font-size: 1rem;
+    }
+
+    .mcu-log {
+      margin-top: 1rem;
+      background: #020617;
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 1rem;
+      max-height: 340px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.85rem;
+      line-height: 1.55;
+      color: #a5f3fc;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .mcu-log .err { color: #fca5a5; }
+    .mcu-log .ok { color: #6ee7b7; }
+    .mcu-log .dim { color: #64748b; }
+
     @media (max-width: 768px) {
       header { padding: 1.25rem !important; }
       header h1 { font-size: 1.8rem !important; }
@@ -1834,6 +2136,40 @@ class DevServer extends EventEmitter {
         <div class="empty-state">No devices currently connected. Open Danphe Native App on Android to connect automatically.</div>
       </div>
     </div>
+
+    <!-- 5. MCU dolp Flash Hub -->
+    <div class="card" style="grid-column: 1 / -1;">
+      <h2>
+        <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="#f59e0b" viewBox="0 0 16 16"><path d="M11.251.068a.5.5 0 0 1 .227.58L9.677 6.5H13a.5.5 0 0 1 .364.843l-8 8.5a.5.5 0 0 1-.842-.49L6.323 9.5H3a.5.5 0 0 1-.364-.843l8-8.5a.5.5 0 0 1 .615-.09z"/></svg>
+        MCU .dolp Flash Hub
+      </h2>
+      <p style="color: var(--text-muted); margin-bottom: 1rem;">
+        Compiles your project into ONE DLS1 <code>.dolp</code> bundle
+        (<code>EMBEDDED_UI</code> frontend + <code>RULES_VM</code>/<code>ROUTES</code>/<code>TABLES</code> backend + DB data),
+        bakes it into PROGMEM, then compiles and flashes the ESP32 / ESP8266 over serial.
+        Boards marked <strong>*</strong> are <code>.dolp</code> bundle-capable.
+      </p>
+      <div class="mcu-grid">
+        <label class="mcu-field">
+          <span>Board</span>
+          <select id="mcu-board"></select>
+        </label>
+        <label class="mcu-field">
+          <span>Serial Port</span>
+          <select id="mcu-port"></select>
+        </label>
+        <label class="mcu-field">
+          <span>Project Dir (holds mcu.flash.json)</span>
+          <input id="mcu-project" type="text" value="${defaultMcuProjectDir(this.watchDir)}">
+        </label>
+      </div>
+      <div class="mcu-actions">
+        <button type="button" id="mcu-refresh" class="btn btn-secondary">Refresh Ports</button>
+        <button type="button" id="mcu-build" class="btn btn-secondary">Bake + Compile</button>
+        <button type="button" id="mcu-flash" class="btn">Flash to MCU</button>
+      </div>
+      <pre id="mcu-log" class="mcu-log dim">Ready. Select a board and port, then press Flash.</pre>
+    </div>
   </main>
 
   <!-- Lightweight Standalone QR Code Generator Script -->
@@ -1919,6 +2255,116 @@ class DevServer extends EventEmitter {
 
     fetchServerStatus();
     setInterval(fetchServerStatus, 5000);
+
+    // ---- MCU dolp Flash Hub ----
+    (function () {
+      var mcuBoards = [];
+      var mcuLogEl = document.getElementById('mcu-log');
+      if (!mcuLogEl) return;
+
+      function append(text, cls) {
+        var span = document.createElement('span');
+        if (cls) span.className = cls;
+        span.textContent = text + '\\n';
+        mcuLogEl.appendChild(span);
+        mcuLogEl.scrollTop = mcuLogEl.scrollHeight;
+      }
+
+      function reset(text) {
+        mcuLogEl.innerHTML = '';
+        if (text) append(text, 'dim');
+      }
+
+      async function loadBoards() {
+        try {
+          var res = await fetch('/api/mcu/boards');
+          var data = await res.json();
+          mcuBoards = data.boards || [];
+          var capable = data.bundleCapable || [];
+          var select = document.getElementById('mcu-board');
+          select.innerHTML = mcuBoards.map(function (b) {
+            var star = capable.indexOf(b.name) >= 0 ? ' *' : '';
+            return '<option value="' + b.name + '" title="' + b.fqbn + '">' + b.name + star + '</option>';
+          }).join('');
+          if (capable.indexOf('esp8266') >= 0) select.value = 'esp8266';
+        } catch (err) {
+          append('Failed to load boards: ' + err.message, 'err');
+        }
+      }
+
+      async function loadPorts() {
+        var select = document.getElementById('mcu-port');
+        try {
+          var res = await fetch('/api/mcu/ports');
+          var data = await res.json();
+          var ports = data.ports || [];
+          if (!ports.length) {
+            select.innerHTML = '<option value="">No serial ports detected</option>';
+            append('No serial ports detected. Connect the board over USB.', 'dim');
+            return;
+          }
+          select.innerHTML = ports.map(function (p) {
+            var tag = p.isEsp ? ' (ESP)' : '';
+            var man = p.manufacturer ? ' — ' + p.manufacturer : '';
+            return '<option value="' + p.path + '">' + p.path + tag + man + '</option>';
+          }).join('');
+          append('Detected ' + ports.length + ' serial port(s).', 'dim');
+        } catch (err) {
+          append('Failed to load ports: ' + err.message, 'err');
+        }
+      }
+
+      async function run(mode) {
+        var board = document.getElementById('mcu-board').value;
+        var port = document.getElementById('mcu-port').value;
+        var projectDir = document.getElementById('mcu-project').value.trim();
+        if (!board) { reset('Select a board first.'); return; }
+        if (mode === 'flash' && !port) { reset('Select a serial port to flash.'); return; }
+
+        var url = mode === 'flash' ? '/api/mcu/flash' : '/api/mcu/build';
+        reset('> ' + mode + ' — board=' + board + (port ? ' port=' + port : '') + '\\n');
+
+        try {
+          var res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ board: board, port: port, projectDir: projectDir })
+          });
+          if (!res.ok || !res.body) { append('HTTP ' + res.status, 'err'); return; }
+
+          var reader = res.body.getReader();
+          var decoder = new TextDecoder();
+          var buffered = '';
+          while (true) {
+            var chunk = await reader.read();
+            if (chunk.done) break;
+            buffered += decoder.decode(chunk.value, { stream: true });
+            var lines = buffered.split('\\n');
+            buffered = lines.pop();
+            for (var i = 0; i < lines.length; i++) {
+              var line = lines[i].trim();
+              if (!line) continue;
+              var msg;
+              try { msg = JSON.parse(line); } catch (e) { append(line, 'dim'); continue; }
+              if (msg.type === 'log') {
+                append(msg.line, msg.stream === 'err' ? 'err' : '');
+              } else if (msg.type === 'done') {
+                if (msg.ok) append('\\n[OK] ' + msg.name + ' (' + msg.board + ') — ' + msg.totalBytes + ' bytes PROGMEM', 'ok');
+                else append('\\n[FAILED] ' + msg.error, 'err');
+              }
+            }
+          }
+        } catch (err) {
+          append('Request failed: ' + err.message, 'err');
+        }
+      }
+
+      document.getElementById('mcu-refresh').addEventListener('click', loadPorts);
+      document.getElementById('mcu-build').addEventListener('click', function () { run('build'); });
+      document.getElementById('mcu-flash').addEventListener('click', function () { run('flash'); });
+      loadBoards();
+      loadPorts();
+    })();
   </script>
 </body>
 </html>`;
@@ -2001,7 +2447,7 @@ class DevServer extends EventEmitter {
                 }
                 if (TitanJSX && rawCode.includes('<')) {
                     const transpiled = TitanJSX.transpileJSX(rawCode);
-                    const cleanCode = transpiled
+                    const withRequires = transpiled
                         .replace(/import\s+([A-Za-z0-9_]+)\s+from\s+['"]([^'"]+)['"];?/g, (m, name, p) => {
                             if (p.endsWith('.dolphin') || p.includes('registers')) return '';
                             return `const ${name} = require('${p}');`;
@@ -2010,11 +2456,10 @@ class DevServer extends EventEmitter {
                             if (p.endsWith('.dolphin') || p.includes('registers')) return '';
                             return `const { ${names} } = require('${p}');`;
                         })
-                        .replace(/import\s+[\s\S]*?from\s+['"].*?['"];?/g, '')
-                        .replace(/export\s+const\s+/g, 'const ')
-                        .replace(/export\s+let\s+/g, 'let ')
-                        .replace(/export\s+var\s+/g, 'var ')
-                        .replace(/export\s+default\s+function\s+App\s*\(\)\s*\{/, 'function App() {');
+                        .replace(/import\s+[\s\S]*?from\s+['"].*?['"];?/g, '');
+                    const entryModExp = TitanJSX.transformModuleExports(withRequires);
+                    const cleanCode = entryModExp.code;
+                    const entryExportExpr = entryModExp.exportExpr;
                     const registers = {
                         items: [
                             { id: 1, name: "Motor Controller" },
@@ -2068,7 +2513,10 @@ class DevServer extends EventEmitter {
                         },
                         aja: () => ({ baisakh: 1, year: 2083, month: 7, day: 3, hour: 16, min: 45, sec: 0 })
                     };
-                    const fn = new Function(...Object.keys(ctx), cleanCode + '\nreturn App();');
+                    const entryReturn = entryExportExpr
+                        ? `\nconst __danpheEntry = ${entryExportExpr};\nreturn typeof __danpheEntry === 'function' ? __danpheEntry() : __danpheEntry;`
+                        : '\nreturn App();';
+                    const fn = new Function(...Object.keys(ctx), cleanCode + entryReturn);
                     const vnode = fn(...Object.values(ctx));
                     
                     // 🏛️ Seed Live Project Collections (rooms, menu) into Web Initial State

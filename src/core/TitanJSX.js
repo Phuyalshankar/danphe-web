@@ -699,7 +699,7 @@ function transpileJSX(code, isTopLevel = true) {
         if (/^\/\*[\s\S]*\*\/$/.test(trimmed)) {
           continue;
         }
-        if (trimmed) children.push(`(${trimmed})`);
+        if (trimmed) children.push(`(${trimmed.indexOf('<') !== -1 ? transpileJSX(trimmed, false) : trimmed})`);
       } else if (code.slice(pos).startsWith('loop (')) {
         pos += 6;
         let loopHeader = '';
@@ -752,8 +752,9 @@ function transpileJSX(code, isTopLevel = true) {
   let out = '';
   while (pos < len) {
     if (peek() === '<' && /[a-zA-Z0-9_>]/i.test(peek(1)) && peek(1) !== '=') {
-      const prevNonWhitespace = out.trim().slice(-1);
-      const isStartOfJsx = !prevNonWhitespace || /[=({[;,:]/.test(prevNonWhitespace) || out.trim().endsWith('return');
+      const trimmedOut = out.trim();
+      const prevNonWhitespace = trimmedOut.slice(-1);
+      const isStartOfJsx = !prevNonWhitespace || /[=({[;,:]/.test(prevNonWhitespace) || /(?:^|[\s;}])(?:return|default)$/.test(trimmedOut) || trimmedOut.endsWith('=>');
       if (isStartOfJsx) {
         out += parseTag();
         continue;
@@ -833,6 +834,34 @@ if (typeof require !== 'undefined') {
   try { _localCSS = require('./TitanCSS'); } catch(e) {}
 }
 
+function transformModuleExports(code) {
+  let defaultName = null;
+  let hasDefaultVar = false;
+
+  let out = String(code || '')
+    .replace(/(^|[;\n}])([ \t]*)export\s+const\s+/g, '$1$2const ')
+    .replace(/(^|[;\n}])([ \t]*)export\s+let\s+/g, '$1$2let ')
+    .replace(/(^|[;\n}])([ \t]*)export\s+var\s+/g, '$1$2var ')
+    .replace(/(^|[;\n}])([ \t]*)export\s+(async\s+)?function\s+([A-Za-z0-9_$]+)/g, '$1$2$3function $4')
+    .replace(/(^|[;\n}])([ \t]*)export\s+class\s+([A-Za-z0-9_$]+)/g, '$1$2class $3');
+
+  out = out.replace(/(^|[;\n}])([ \t]*)export\s+default\s+(async\s+)?function\s+([A-Za-z0-9_$]+)/g, (m, lead, indent, asyncKw, name) => {
+    defaultName = name;
+    return `${lead}${indent}${asyncKw || ''}function ${name}`;
+  });
+  out = out.replace(/(^|[;\n}])([ \t]*)export\s+default\s+class\s+([A-Za-z0-9_$]+)/g, (m, lead, indent, name) => {
+    defaultName = name;
+    return `${lead}${indent}class ${name}`;
+  });
+  out = out.replace(/(^|[;\n}])([ \t]*)export\s+default\s+/g, (m, lead, indent) => {
+    hasDefaultVar = true;
+    return `${lead}${indent}const __danpheDefaultExport = `;
+  });
+
+  const exportExpr = hasDefaultVar ? '__danpheDefaultExport' : (defaultName || null);
+  return { code: out, exportExpr, defaultName, hasDefaultVar };
+}
+
 const TitanJSX = {
   h,
   html,
@@ -841,6 +870,7 @@ const TitanJSX = {
   cleanupNode,
   mount,
   transpileJSX,
+  transformModuleExports,
   logic: (fn) => fn,
   emitAudio: () => {},
   _getEngineValue,

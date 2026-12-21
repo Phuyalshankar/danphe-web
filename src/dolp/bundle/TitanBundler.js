@@ -50,18 +50,36 @@ function normalizeVNode(node, pageNum = null) {
     if (typeof node !== 'object') return null;
 
     const props = { ...(node.props || {}) };
+    const rxRegNum = (props.rx && typeof props.rx === 'object')
+        ? (props.rx.reg ?? props.rx._baseReg ?? null)
+        : (typeof props.rx === 'number' ? props.rx : null);
+    const isScopedRxPage = rxRegNum !== null && rxRegNum !== 10;
+    const childPageNum = isScopedRxPage
+        ? null
+        : ((props.page !== undefined && props.page !== null && !isNaN(parseInt(props.page, 10)))
+            ? parseInt(props.page, 10)
+            : pageNum);
     const childrenSource = node.children !== undefined ? node.children : props.children;
     delete props.children;
     const children = (Array.isArray(childrenSource) ? childrenSource.flat(Infinity) :
         (childrenSource === undefined || childrenSource === null ? [] : [childrenSource]))
-        .map(child => normalizeVNode(child, pageNum))
+        .map(child => normalizeVNode(child, childPageNum))
         .filter(Boolean);
 
     let tag = node.tag || node.type || 'div';
     if (typeof tag === 'function') {
         return normalizeVNode(tag({ ...props, children }), pageNum);
     }
-    if (pageNum !== null && props.page === undefined) props.page = pageNum;
+    const isRxText = props.rx !== undefined &&
+        (tag === 'span' || tag === 'p' || tag === 'h1' || tag === 'h2' ||
+         tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6' || tag === 'label');
+    if (pageNum !== null && props.page === undefined &&
+        props.tx === undefined && props.act === undefined &&
+        props.action === undefined && props.target === undefined &&
+        !isRxText &&
+        !(tag === 'list' && props.rx !== undefined)) {
+        props.page = pageNum;
+    }
     tag = String(tag).toLowerCase();
     let className = String(node.className || props.className || props.class || '');
 
@@ -87,6 +105,21 @@ function normalizeVNode(node, pageNum = null) {
     }
     if (props.align && !className.includes('items-')) {
         className += ` items-${props.align}`;
+    }
+
+    // Collapse single jsxText child into its parent text node so slot/typography/alignment
+    // land directly on the TextView instead of an extra LinearLayout wrapper.
+    if ((tag === 'span' || tag === 'p' || tag === 'h1' || tag === 'h2' || tag === 'h3' ||
+         tag === 'h4' || tag === 'h5' || tag === 'h6' || tag === 'label') &&
+        children.length === 1 && children[0].jsxText) {
+        return {
+            ...node,
+            tag,
+            props,
+            children: [],
+            text: children[0].text,
+            className: className.trim()
+        };
     }
 
     return {
@@ -115,7 +148,8 @@ function buildDolpComponents(compiled, options = {}) {
             pageNum: props.page !== undefined ? parseInt(props.page, 10) : -1,
             targetReg: props.targetReg || props.bindReg || props.txReg || 0,
             targetSlot: props.targetSlot !== undefined ? props.targetSlot :
-                (props.bindSlot !== undefined ? props.bindSlot : 0),
+                (props.bindSlot !== undefined ? props.bindSlot :
+                    (props.slot !== undefined ? (parseInt(String(props.slot), 10) || 0) : 0)),
             targetVal: props.targetVal !== undefined ? props.targetVal : -1,
             styleState
         };
@@ -148,7 +182,18 @@ class TitanBundler {
 
         for (let screenIndex = 0; screenIndex < screenNodes.length; screenIndex++) {
             const screenNode = screenNodes[screenIndex];
-            const sourceNode = normalizeVNode(screenNode.node, screenNode.pageNum ?? screenIndex);
+            const hasExplicitPages = (n) => {
+                if (!n || typeof n !== 'object') return false;
+                const p = n.props || {};
+                const isDrawer = p.rx && typeof p.rx === 'object' &&
+                    (p.rx.reg === 0x0560 || p.rx.reg === 0x0561 || p.rx.reg === 0x0562 ||
+                     p.rx._baseReg === 0x0560 || p.rx._baseReg === 0x0561 || p.rx._baseReg === 0x0562);
+                if (!isDrawer && (p.page !== undefined || p.when !== undefined || p.show !== undefined)) return true;
+                const ch = Array.isArray(n.children) ? n.children : (Array.isArray(p.children) ? p.children : []);
+                return ch.some(hasExplicitPages);
+            };
+            const rootPageNum = hasExplicitPages(screenNode.node) ? null : (screenNode.pageNum ?? screenIndex);
+            const sourceNode = normalizeVNode(screenNode.node, rootPageNum);
             const compiler = new TitanJSXCompiler({
                 baseRegister: nextReg,
                 symbolProvider: options.symbolProvider || null

@@ -6,7 +6,7 @@
  * Part of titan-bus-client
  * 
  * • Zero-WebSocket overhead in Native / Desktop / C++ runtimes
- * • Direct Raw TCP Socket (Port 9092, Magic 0x5442, 16-Bit Registers)
+ * • Direct Raw TCP Socket (Port 9092, Magic 0x5349 'SI', 16-Bit Registers)
  * • Seamless fallback to Browser WebSocket if running in plain browser
  * • Zero External npm Dependencies
  */
@@ -57,8 +57,12 @@ class TitanNativeBridge {
         this.socket.connect(this.port, this.host, () => {
           this.isConnected = true;
           this._updateStatus('CONNECTED_RAW_TCP');
-          // Send Titan Protocol Magic Handshake: [0x54, 0x42, 0x02, 0x00] ('TB' v2)
-          this.socket.write(Buffer.from([0x54, 0x42, 0x02, 0x00]));
+          // Canonical Titan handshake: 6-Byte Micro SISO 'SI' (0x5349) → write REG_ONLINE (1) = 1
+          const hello = Buffer.alloc(6);
+          hello.writeUInt16BE(0x5349, 0); // 'SI'
+          hello.writeUInt16BE(1, 2);      // Register 1 (status / online)
+          hello.writeUInt16BE(1, 4);      // Value 1 (online)
+          this.socket.write(hello);
         });
 
         this.socket.on('data', (chunk) => this._handleRawData(chunk));
@@ -114,10 +118,9 @@ class TitanNativeBridge {
     if (isNaN(addr)) return;
 
     if (this.mode === 'RAW_TCP') {
-      // 6-Byte Hardware Packet: [Magic: 0x54, 0x42][Addr: UInt16BE][Val: UInt16BE]
+      // Canonical 6-Byte Micro SISO Packet: [Magic 'SI' 0x5349][Addr: UInt16BE][Val: UInt16BE]
       const buf = Buffer.alloc(6);
-      buf.writeUInt8(0x54, 0);
-      buf.writeUInt8(0x42, 1);
+      buf.writeUInt16BE(0x5349, 0); // 'SI'
       buf.writeUInt16BE(addr, 2);
       buf.writeUInt16BE(typeof value === 'number' ? value : (value ? 1 : 0), 4);
       this.socket.write(buf);
@@ -125,7 +128,7 @@ class TitanNativeBridge {
       if (this.socket.readyState === WebSocket.OPEN) {
         // Send as 6-byte binary ArrayBuffer
         const buf = new Uint8Array(6);
-        buf[0] = 0x54; buf[1] = 0x42;
+        buf[0] = 0x53; buf[1] = 0x49; // 'SI'
         buf[2] = (addr >> 8) & 0xFF; buf[3] = addr & 0xFF;
         const numVal = typeof value === 'number' ? value : (value ? 1 : 0);
         buf[4] = (numVal >> 8) & 0xFF; buf[5] = numVal & 0xFF;
@@ -139,7 +142,7 @@ class TitanNativeBridge {
     const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
     let offset = 0;
     while (offset + 6 <= bytes.length) {
-      if (bytes[offset] === 0x54 && bytes[offset + 1] === 0x42) {
+      if (bytes[offset] === 0x53 && bytes[offset + 1] === 0x49) { // 'SI'
         const addr = (bytes[offset + 2] << 8) | bytes[offset + 3];
         const val  = (bytes[offset + 4] << 8) | bytes[offset + 5];
         this.engine.tx(addr, val, 'REMOTE_BRIDGE');

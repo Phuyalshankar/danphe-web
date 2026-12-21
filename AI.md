@@ -8,6 +8,17 @@
 > **"डाटा, लेआउट र स्टेट सधैँ र पूर्ण रूपमा टाइटन-बस (TITAN-BUS) र २४-बाइट बाइनरी अपकोड (.dolp) बाट मात्र सञ्चालन हुन्छ। कुनै पनि बाह्य इन्टरमिडियरी स्टेट, भर्चुअल DOM, वा वेब रिफ्लेक्सन बिना नै मोबाइलले शुद्ध नेटिभ गतिमा काम गर्नुपर्छ।"**  
 > **"DATA, LAYOUT AND STATE ARE EXCLUSIVELY GOVERNED BY THE TITAN-BUS AND 24-BYTE OPCODES (.dolp). ZERO VIRTUAL DOM, ZERO RUNTIME REFLECTION, PURE DETERMINISTIC NATIVE SPEED."**
 
+### 📌 आधिकारिक Titan-Bus प्रोटोकल स्रोत (OFFICIAL SSOT PATHS)
+**`titan-bus` नै एकमात्र आधिकारिक (official) डेटा-फ्लो र सिङ्क प्रोटोकल हो।** कुनै पनि AI ले प्रोटोकल, सिग्नेचर, वा डेटा-सिङ्क कोड लेख्नुअघि निम्न दुवै आधिकारिक रिपोजिटरी अनिवार्य रूपमा पढ्नुपर्छ:
+- **`D:\titan-bus`** — [titan_protocol.h](file:///D:/titan-bus/include/titan_protocol.h) | [index.js](file:///D:/titan-bus/index.js)
+- **`D:\titan-bus-udp`** — [titan_protocol.h](file:///D:/titan-bus-udp/include/titan_protocol.h) | [titan_udp_protocol.h](file:///D:/titan-bus-udp/include/titan_udp_protocol.h) | [index.js](file:///D:/titan-bus-udp/index.js) | [ai.md](file:///D:/titan-bus-udp/ai.md)
+
+**कडा नियमहरू:**
+1. **Valid Packet Signatures मात्र:** `'TB'` (`0x5442`, 24B macro), `'SI'` (`0x5349`, 6B micro SISO), `'SS'` (`0x5353`, 7B secure SISO), `'TD'` (`0x5444`), `'TC'` (`0x5443`), र UDP `'TU'` (`0x5455`).
+2. **गैर-मानक फ्रेम निषेध:** `'ST'` (`0x5354`), `'SD'` (`0x5344`), वा अन्य आफ्नै मनपरी बाइनरी फ्रेम बनाउन सख्त निषेध छ।
+3. **आधिकारिक DB / Data Sync Opcodes (`onCrud`):** `'TB'` (`0x5442`, `version = 0x02`) भित्र `0x2A` (`RX_INGEST`), `0x2C` (`DOC_UPDATE`), `0x2D` (`DOC_DELETE`) प्रयोग गर्नुहोस् — आन्तरिक डेटा सिङ्कको लागि HTTP `/api/*` नथप्नुहोस्।
+4. **Deduplication / Relational Rule:** `devices` मा `_id = deviceId` (PK) र `device_info` मा `_id = "info_<deviceId>"` + FK `deviceId` प्रयोग गरी duplicate रोक्नुहोस्।
+
 ---
 
 ## 🎯 १. SINGLE-ATTEMPT DETERMINISTIC AI RULES (१ पटकमै त्रुटिरहित निर्माणका ५ सुनौला नियमहरू)

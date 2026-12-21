@@ -217,6 +217,8 @@ class DolphinWebEngine {
             'header': 'header',
             'footer': 'footer',
             'sidebar': 'aside',
+            'rightrail': 'aside',
+            'right-rail': 'aside',
             'nav': 'nav',
             'webview': 'iframe',
             '0x60': 'iframe',
@@ -255,6 +257,8 @@ class DolphinWebEngine {
         }
         if (rawTag === 'flip-card' || rawTag === 'flipcard') {
             props.className = props.className ? `titan-flipcard ${props.className}` : 'titan-flipcard';
+        } else if (rawTag === 'rightrail' || rawTag === 'right-rail') {
+            props.className = props.className ? `titan-right-rail ${props.className}` : 'titan-right-rail';
         }
 
         let htmlTag = tagMap[rawTag] || rawTag || 'div';
@@ -488,6 +492,12 @@ class DolphinWebEngine {
             const matchedTxField = rawTx.getField ? rawTx.getField(txValue) : rawTx._fields.get(txValue);
             if (matchedTxField && matchedTxField.val !== undefined) txValue = matchedTxField.val;
         }
+        if ((txValue === null || txValue === undefined) && rawTx && typeof rawTx === 'object' && rawTx.val !== undefined) {
+            txValue = rawTx.val;
+        }
+        if (rawTx && typeof rawTx === 'object' && rawTx.reg !== undefined) {
+            attrs.push(`data-route-tx="${rawTx.reg}"`);
+        }
         if (txVal !== undefined) {
             let busAction;
             if ((!isNaN(Number(txVal)) || (typeof txVal === 'string' && (txVal.startsWith('0x') || txVal.startsWith('0X')))) && !String(txVal).includes(':')) {
@@ -516,7 +526,7 @@ class DolphinWebEngine {
             ? ((rawRx._fields && rawRx._name) ? rawRx._name : (rawRx.fullName || (rawRx._baseReg !== undefined ? String(rawRx._baseReg) : rawRx)))
             : rawRx;
         const rxBase = (rawRx && typeof rawRx === 'object')
-            ? (rawRx._baseReg !== undefined ? rawRx._baseReg : (rawRx._fields ? rxVal_reg(rawRx) : undefined))
+            ? (rawRx._baseReg !== undefined ? rawRx._baseReg : (rawRx.reg !== undefined ? rawRx.reg : (rawRx._fields ? rxVal_reg(rawRx) : undefined)))
             : undefined;
         function rxVal_reg(o) { return o && o.reg !== undefined ? o.reg : undefined; }
         if (rxBase !== undefined && isRouteWrapper) {
@@ -525,6 +535,11 @@ class DolphinWebEngine {
         if (rawRx && typeof rawRx === 'object' && rawRx.slot && props.slot === undefined) {
             attrs.push(`slot="${rawRx.slot}"`);
             attrs.push(`data-slot="${rawRx.slot}"`);
+        }
+        if (props.rightRail !== undefined || props.rightrail !== undefined) {
+            const rr = props.rightRail !== undefined ? props.rightRail : props.rightrail;
+            const rrEnabled = !(rr === false || rr === 'false' || rr === 0 || rr === '0');
+            attrs.push(`data-right-rail="${rrEnabled ? 'true' : 'false'}"`);
         }
         if (rxVal !== undefined) {
             attrs.push(`rx="${this._escapeHTML(rxVal)}"`);
@@ -643,6 +658,11 @@ class DolphinWebEngine {
         if (props.collection !== undefined) {
             attrs.push(`collection="${this._escapeHTML(props.collection)}"`);
             attrs.push(`data-collection="${this._escapeHTML(props.collection)}"`);
+            const rawSeed = props.data !== undefined ? props.data : props.rows;
+            const seedArr = Array.isArray(rawSeed) ? rawSeed : (rawSeed && rawSeed._isRegList && Array.isArray(rawSeed.items) ? rawSeed.items : null);
+            if (seedArr && seedArr.length > 0) {
+                try { attrs.push(`data-seed="${this._escapeHTML(JSON.stringify(seedArr))}"`); } catch (_) {}
+            }
         }
         if (props.entity !== undefined) {
             attrs.push(`entity="${this._escapeHTML(props.entity)}"`);
@@ -831,15 +851,76 @@ class DolphinWebEngine {
         .titan-flipcard .flip-face-front { position: relative; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
         .titan-flipcard .flip-face-back { position: absolute; inset: 0; overflow: auto; transform: rotateY(180deg); backface-visibility: hidden; -webkit-backface-visibility: hidden; }
         /* Legacy display-toggle cards (class-only markup without 3D inner wrapper) */
-        .titan-flipcard:not(.flip3d) > [data-target*="mirror"], .titan-flipcard:not(.flip3d) > [data-target*="editable"],
-        .titan-flipcard:not(.flip3d) > [target*="mirror"], .titan-flipcard:not(.flip3d) > [target*="editable"],
-        flip-card:not(.flip3d) > [data-target*="mirror"], flip-card:not(.flip3d) > [data-target*="editable"],
-        flip-card:not(.flip3d) > [target*="mirror"], flip-card:not(.flip3d) > [target*="editable"] { display: none !important; }
-        .titan-flipcard:not(.flip3d).flipped > :first-child, flip-card:not(.flip3d).flipped > :first-child { display: none !important; }
-        .titan-flipcard:not(.flip3d).flipped > [data-target*="mirror"], .titan-flipcard:not(.flip3d).flipped > [data-target*="editable"],
-        .titan-flipcard:not(.flip3d).flipped > [target*="mirror"], .titan-flipcard:not(.flip3d).flipped > [target*="editable"],
-        flip-card:not(.flip3d).flipped > [data-target*="mirror"], flip-card:not(.flip3d).flipped > [data-target*="editable"],
-        flip-card:not(.flip3d).flipped > [target*="mirror"], flip-card:not(.flip3d).flipped > [target*="editable"] { display: flex !important; }
+        .titan-flipcard:not(.flip3d) > [data-target*="editable"],
+        .titan-flipcard:not(.flip3d) > [target*="editable"],
+        flip-card:not(.flip3d) > [data-target*="editable"],
+        flip-card:not(.flip3d) > [target*="editable"] { display: none !important; }
+        .titan-flipcard:not(.flip3d) > [data-target*="mirror"],
+        .titan-flipcard:not(.flip3d) > [target*="mirror"],
+        flip-card:not(.flip3d) > [data-target*="mirror"],
+        flip-card:not(.flip3d) > [target*="mirror"] { display: flex !important; }
+        .titan-flipcard:not(.flip3d).flipped > [data-target*="mirror"],
+        .titan-flipcard:not(.flip3d).flipped > [target*="mirror"],
+        flip-card:not(.flip3d).flipped > [data-target*="mirror"],
+        flip-card:not(.flip3d).flipped > [target*="mirror"] { display: none !important; }
+        .titan-flipcard:not(.flip3d).flipped > [data-target*="editable"],
+        .titan-flipcard:not(.flip3d).flipped > [target*="editable"],
+        flip-card:not(.flip3d).flipped > [data-target*="editable"],
+        flip-card:not(.flip3d).flipped > [target*="editable"] { display: flex !important; }
+        .titan-flipcard:not(.flip3d).flipped > :first-child:not([target*="editable"]):not([data-target*="editable"]),
+        flip-card:not(.flip3d).flipped > :first-child:not([target*="editable"]):not([data-target*="editable"]) { display: none !important; }
+        /* 🖥️ Fixed Right-Center Vertical Icon Action Rail (PC / Wide Web, supports 10-20+ icons) */
+        .titan-right-rail {
+            position: fixed !important; right: 14px !important; top: 50% !important; left: auto !important; bottom: auto !important;
+            margin: 0 !important; z-index: 9999 !important;
+            width: 58px !important; max-height: 75vh !important; overflow-y: auto; overflow-x: hidden;
+            display: flex !important; flex-direction: column !important; align-items: center !important; gap: 8px; padding: 10px 6px;
+            background: rgba(15, 23, 42, 0.90); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(148, 163, 184, 0.25); border-radius: 16px;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+            transform: translate3d(120%, -50%, 0); opacity: 0; pointer-events: none;
+            transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+        }
+        .titan-right-rail.flipped { transform: translate3d(0, -50%, 0) !important; opacity: 1 !important; pointer-events: auto !important; }
+        .titan-right-rail button {
+            width: 44px; min-height: 44px; padding: 0; border-radius: 12px;
+            display: flex; align-items: center; justify-content: center; font-size: 16px;
+        }
+        .titan-right-rail .rail-count { font-size: 11px; font-weight: 700; color: #38bdf8; text-align: center; line-height: 1.1; }
+        /* Fixed Native Right Rail (drawer.right / 0x0560 / page=1) mapped identically on Web (slide-out, closed by default) */
+        .titan-native-right-rail {
+            position: fixed !important; right: 0 !important; top: 0 !important; bottom: 0 !important; left: auto !important;
+            height: 100vh !important; max-height: 100vh !important; margin: 0 !important; z-index: 950 !important;
+            display: flex !important; flex-direction: column !important; overflow-y: auto !important; overflow-x: hidden !important;
+            background: rgba(15, 23, 42, 0.94) !important; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+            border-left: 1px solid #334155 !important; border-top: 1px solid #334155 !important; border-bottom: 1px solid #334155 !important;
+            border-radius: 18px 0 0 18px !important;
+            box-shadow: -8px 0 28px rgba(0, 0, 0, 0.45);
+            transform: translateX(100%) !important;
+            transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .titan-native-right-rail.open {
+            transform: translateX(0) !important;
+        }
+        .titan-native-rail-handle {
+            position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 951;
+            width: 22px; height: 64px; padding: 0; margin: 0;
+            display: flex; align-items: center; justify-content: center;
+            background: rgba(15, 23, 42, 0.92); color: #e2e8f0;
+            border: 1px solid #334155; border-right: none; border-radius: 12px 0 0 12px;
+            font-size: 16px; font-weight: 700; cursor: pointer;
+            box-shadow: -4px 0 14px rgba(0, 0, 0, 0.35);
+            transition: right 0.24s cubic-bezier(0.16, 1, 0.3, 1), background 0.15s ease;
+        }
+        .titan-native-rail-handle:hover { background: rgba(30, 41, 59, 0.98); }
+        .titan-native-rail-handle.open { right: 96px; }
+        @media (min-width: 768px) {
+            appbar.titan-flipcard.flipped {
+                position: fixed; right: 14px; top: 50%; left: auto; width: 58px; max-height: 75vh;
+                overflow-y: auto; flex-direction: column; transform: translateY(-50%); z-index: 60;
+                border-radius: 16px; padding: 10px 6px;
+            }
+        }
     </style>
 
     <!-- 🐬 DANPHE-UI 256 FONTS SUITE & 256 120FPS GPU ANIMATIONS -->
@@ -1363,7 +1444,7 @@ class DolphinWebEngine {
             var colName = listEl.getAttribute('collection') || listEl.getAttribute('data-collection');
             if (!colName) return;
             var rxVal = listEl.getAttribute('data-rx') || '';
-            var rawData = state[colName] || state['hotel_' + colName] || (rxVal && state[rxVal]) || (rxVal && state['bus:' + rxVal]);
+            var rawData = state[colName] || state['hotel_' + colName] || (rxVal && state[rxVal]) || (rxVal && state['bus:' + rxVal]) || listEl.getAttribute('data-seed');
             if (!rawData) return;
             var items = null;
             if (typeof rawData === 'string') {
@@ -1469,6 +1550,31 @@ class DolphinWebEngine {
             var pTarget = (p.getAttribute('page') || p.getAttribute('data-page') || p.getAttribute('data-screen') || p.getAttribute('data-route-url') || p.getAttribute('url') || '').trim();
             if (!pTarget) return;
 
+            // 0. Native Right Rail mapping (drawer.right / 0x0560, page=1) — collapsed by default with edge handle
+            var pRouteReg = p.getAttribute('data-route-reg') || '';
+            var pRx = (p.getAttribute('data-rx') || p.getAttribute('rx') || '').toLowerCase();
+            if ((pRouteReg === '1376' || pRx === 'drawer::right' || pRx === 'drawer.right') && pTarget === '1') {
+              p.classList.add('titan-native-right-rail');
+              applyRouteVisible(p, true);
+              if (!document.getElementById('titan-native-rail-handle')) {
+                var rHandle = document.createElement('button');
+                rHandle.id = 'titan-native-rail-handle';
+                rHandle.type = 'button';
+                rHandle.className = 'titan-native-rail-handle';
+                rHandle.setAttribute('aria-label', 'Toggle Right Rail');
+                rHandle.textContent = '\u2039';
+                rHandle.addEventListener('click', function(ev) {
+                  ev.stopPropagation();
+                  var nowOpen = p.classList.toggle('open');
+                  rHandle.classList.toggle('open', nowOpen);
+                  rHandle.style.right = nowOpen ? ((p.offsetWidth || 96) + 'px') : '0px';
+                  rHandle.textContent = nowOpen ? '\u203A' : '\u2039';
+                });
+                document.body.appendChild(rHandle);
+              }
+              return;
+            }
+
             // 1. Drawer Screen Handler
             if (pTarget.toLowerCase().includes('drawer')) {
               var isDrawerOpen = state.drawerOpen === true || state['drawer'] === 'open' || state['drawer:open'] === true;
@@ -1515,6 +1621,27 @@ class DolphinWebEngine {
             var anyMatched = tokenList.some(checkSingleMatch);
             applyRouteVisible(p, isNegated ? !anyMatched : anyMatched);
           });
+          // Per-page RightRail handle enable/disable sync (matches Native switchRoutePage)
+          var rrHandleEl = document.getElementById('titan-native-rail-handle');
+          if (rrHandleEl) {
+            var rrDisabled = false;
+            var rrExplicitOn = false;
+            document.querySelectorAll('[data-right-rail]').forEach(function(el) {
+              var st = window.getComputedStyle(el);
+              if (st.display === 'none' || st.visibility === 'hidden') return;
+              var flag = el.getAttribute('data-right-rail');
+              if (flag === 'false') rrDisabled = true;
+              else if (flag === 'true') rrExplicitOn = true;
+            });
+            var showRr = rrExplicitOn ? true : !rrDisabled;
+            rrHandleEl.style.display = showRr ? 'flex' : 'none';
+            if (!showRr) {
+              document.querySelectorAll('.titan-native-right-rail.open').forEach(function(r) { r.classList.remove('open'); });
+              rrHandleEl.classList.remove('open');
+              rrHandleEl.style.right = '0px';
+              rrHandleEl.textContent = '\u2039';
+            }
+          }
 
           // 🛡️ Universal Capability & Role Slot Modulator ([data-can], [data-mod], [data-roles])
           var activeRole = String(state['auth::role'] || state['auth.role'] || state['5'] || '').trim().toLowerCase();
@@ -1570,7 +1697,9 @@ class DolphinWebEngine {
           }
 
           // 🎨 Dynamic Himalayan Theme Background Synchronizer (bg-everest, bg-danphe, bg-laligurans, etc.)
-          var activeTheme = String(state['theme::current'] || state['theme'] || localStorage.getItem('danphe_theme') || 'everest').toLowerCase();
+          // Keep the client fallback in sync with SSR (see ssrTheme above): never force
+          // the Everest photo wallpaper on apps that did not opt into a theme.
+          var activeTheme = String(state['theme::current'] || state['theme'] || localStorage.getItem('danphe_theme') || 'danphe').toLowerCase();
           if (activeTheme.startsWith('bg-')) activeTheme = activeTheme.replace(/^bg-/, '');
           var isLight = (activeTheme === 'light');
           var expectedBodyClass = 'bg-' + activeTheme + (isLight ? ' theme-light' : '');
@@ -1770,7 +1899,10 @@ class DolphinWebEngine {
           state.bulkSelected = sel.map(function(el, i) { return el.getAttribute('data-id') || el.id || String(i); });
           document.querySelectorAll('[data-bulk-count]').forEach(function(el) { el.textContent = sel.length + ' Selected'; });
           var hasSel = sel.length > 0;
-          document.querySelectorAll('appbar.titan-flipcard, tabbar.titan-flipcard, header.titan-flipcard').forEach(function(bar) {
+          document.querySelectorAll('appbar.titan-flipcard, tabbar.titan-flipcard, header.titan-flipcard, .titan-right-rail').forEach(function(bar) {
+            if (bar.classList.contains('titan-right-rail') && bar.parentElement !== document.body) {
+              document.body.appendChild(bar);
+            }
             if (hasSel) bar.classList.add('flipped');
             else bar.classList.remove('flipped');
           });
@@ -1778,7 +1910,7 @@ class DolphinWebEngine {
         }
         document.addEventListener('pointerdown', function(e) {
           if (e.button && e.button !== 0) return;
-          if (e.target.closest('button, input, textarea, a, select, [data-target], [target], [data-action], [role="button"]')) return;
+          if (e.target.closest('button, input, textarea, a, select, [data-action], [role="button"], [data-target]:not([data-target="mirror"]):not([data-target="editable"]), [target]:not([target="mirror"]):not([target="editable"])')) return;
           var card = e.target.closest('.titan-flipcard, flip-card, [data-selectable], [data-entity][data-id]');
           if (!card) return;
           _lpStartX = e.clientX;
@@ -1804,7 +1936,7 @@ class DolphinWebEngine {
         document.addEventListener('click', function(e) {
           if (Date.now() - _lpSuppressClickAt < 400) { e.preventDefault(); e.stopPropagation(); return; }
           var selCard = e.target.closest('.titan-flipcard, flip-card, [data-selectable], [data-entity][data-id]');
-          if (selCard && document.querySelector('.titan-selected') && !e.target.closest('button, input, textarea, a, select, [data-target], [target], [data-action], [role="button"]')) {
+          if (selCard && document.querySelector('.titan-selected') && !e.target.closest('button, input, textarea, a, select, [data-action], [role="button"], [data-target]:not([data-target="mirror"]):not([data-target="editable"]), [target]:not([target="mirror"]):not([target="editable"])')) {
             e.preventDefault();
             e.stopPropagation();
             _toggleWebSelection(selCard);
@@ -1819,6 +1951,32 @@ class DolphinWebEngine {
           }
           if (targetTrigger) {
             var tVal = (targetTrigger.getAttribute('data-target') || targetTrigger.getAttribute('target') || '').toLowerCase().trim();
+            if (tVal === 'bulk-clear' || tVal === 'bulk:clear' || tVal === 'bulk:cancel' || tVal === 'bulk-cancel') {
+              e.preventDefault(); e.stopPropagation();
+              document.querySelectorAll('.titan-selected').forEach(function(el) { el.classList.remove('titan-selected'); });
+              state.bulkSelected = [];
+              document.querySelectorAll('[data-bulk-count]').forEach(function(el) { el.textContent = '0 Selected'; });
+              document.querySelectorAll('appbar.titan-flipcard, tabbar.titan-flipcard, header.titan-flipcard, .titan-right-rail').forEach(function(bar) { bar.classList.remove('flipped'); });
+              updateDOM();
+              return;
+            }
+            if (tVal === 'bulk-delete' || tVal === 'bulk:delete') {
+              e.preventDefault(); e.stopPropagation();
+              var selEls = Array.prototype.slice.call(document.querySelectorAll('.titan-selected'));
+              selEls.forEach(function(el) {
+                var id = el.getAttribute('data-id') || '';
+                var col = el.getAttribute('data-col') || (el.parentElement && el.parentElement.getAttribute('collection')) || 'items';
+                if (id) {
+                  fetch('/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'target:delete:' + col + ':' + id, value: '', values: {} }) }).catch(function(){});
+                }
+                el.remove();
+              });
+              state.bulkSelected = [];
+              document.querySelectorAll('[data-bulk-count]').forEach(function(el) { el.textContent = '0 Selected'; });
+              document.querySelectorAll('appbar.titan-flipcard, tabbar.titan-flipcard, header.titan-flipcard, .titan-right-rail').forEach(function(bar) { bar.classList.remove('flipped'); });
+              updateDOM();
+              return;
+            }
             if (['flip', 'save', 'update', 'delete', 'add', 'swap', 'morph', 'filter', 'search', 'paginate', 'print', 'ack', 'batch'].indexOf(tVal) >= 0) {
               var _bearer = window.danpheAuthToken || '';
               try { if (!_bearer && window.localStorage) _bearer = window.localStorage.getItem('danphe_auth_token') || ''; } catch(_) {}
@@ -2059,6 +2217,16 @@ class DolphinWebEngine {
             var dTxVal = btn.getAttribute('data-tx-val') || btn.getAttribute('tx-value');
             fullAction = (dTxVal !== null && dTxVal !== undefined) ? ('bus:write:' + dTx + ':' + dTxVal) : ('bus:' + dTx);
           }
+          if (fullAction) {
+            var navTxVal = btn.getAttribute('data-tx-val');
+            if (navTxVal === null) navTxVal = btn.getAttribute('tx-value');
+            var navTxReg = btn.getAttribute('data-route-tx') || btn.getAttribute('data-tx');
+            if (navTxReg === '10' && navTxVal !== null) {
+              state['10'] = String(navTxVal);
+              state['bus:10'] = String(navTxVal);
+              updateDOM();
+            }
+          }
           if (!fullAction) return;
           e.preventDefault();
           var triggerTxVal = btn.getAttribute('data-tx-val');
@@ -2074,6 +2242,67 @@ class DolphinWebEngine {
             if (actionStr.includes(';')) {
               var subs = actionStr.split(';').map(function(s) { return s.trim(); }).filter(Boolean);
               subs.forEach(function(sub) { executeSingleAction(sub); });
+              return;
+            }
+
+            // 0. Live Device Discovery (matches Native TitanDeviceFinder.getDevice -> <list rx={...}>)
+            if (lowerAct.startsWith('device:find') || lowerAct === 'getdevice') {
+              fetch('/api/status').then(function(r) { return r.json(); }).then(function(info) {
+                var rows = [];
+                if (info && Array.isArray(info.ips)) {
+                  info.ips.forEach(function(ip) {
+                    rows.push({ name: 'DanpheHost (' + ip + ')', subtitle: ip + ' · TCP', status: 'ONLINE' });
+                    rows.push({ name: 'HTTP (' + ip + ':' + (info.httpPort || 9090) + ')', subtitle: ip + ' · HTTP', status: 'ONLINE' });
+                  });
+                }
+                if (info && Array.isArray(info.devices)) {
+                  info.devices.forEach(function(d) {
+                    rows.push({ name: 'Device ' + (d.id || ''), subtitle: String(d.addr || '').replace(/^::ffff:/, '') + ' · ' + (d.screen || 'Home'), status: 'ONLINE' });
+                  });
+                }
+                var rxKey = btn.getAttribute('data-rx') || btn.getAttribute('rx') || '';
+                var targetList = rxKey ? document.querySelector('div[data-rx="' + rxKey + '"], div[rx="' + rxKey + '"], list[data-rx="' + rxKey + '"], list[rx="' + rxKey + '"]') : null;
+                if (!targetList) {
+                  var scope = btn.closest('[data-page], [page]') || document.body;
+                  targetList = scope.querySelector('[data-collection], list');
+                }
+                if (targetList) {
+                  targetList.removeAttribute('tb-text');
+                  if (!targetList.hasAttribute('data-row-tpl')) targetList.setAttribute('data-row-tpl', targetList.innerHTML);
+                  var tpl = targetList.getAttribute('data-row-tpl') || '';
+                  targetList.innerHTML = rows.map(function(row) {
+                    var wrap = document.createElement('div');
+                    wrap.innerHTML = tpl;
+                    wrap.querySelectorAll('[data-action^="key:"], [action^="key:"]').forEach(function(el) {
+                      var k = (el.getAttribute('data-action') || el.getAttribute('action') || '').slice(4).trim().toLowerCase();
+                      if (row[k] !== undefined) el.textContent = String(row[k]);
+                    });
+                    return wrap.innerHTML;
+                  }).join('');
+                }
+              }).catch(function() {});
+              return;
+            }
+
+            // 0b. Device Info (matches Native TitanDeviceManager.getDeviceInfo -> devInfo slots 1,2,4,6,8)
+            if (lowerAct.startsWith('device:info') || lowerAct === 'getdeviceinfo') {
+              fetch('/api/status').then(function(r) { return r.json(); }).then(function(info) {
+                var ip = (info && Array.isArray(info.ips) && info.ips[0]) ? info.ips[0] : (window.location.hostname || '127.0.0.1');
+                var devId = (info && Array.isArray(info.devices) && info.devices[0] && info.devices[0].id) ? info.devices[0].id : 'web-admin';
+                var ua = String(navigator.userAgent || '');
+                var model = (ua.indexOf('Windows') >= 0 ? 'Windows' : (ua.indexOf('Mac') >= 0 ? 'macOS' : (ua.indexOf('Linux') >= 0 ? 'Linux' : 'Browser'))) + ' Web Admin';
+                var rxBase = (btn.getAttribute('data-rx') || btn.getAttribute('rx') || 'devInfo').split('::')[0].split('.')[0];
+                var slots = { id: devId, ip: ip, ispIp: ip, model: model, username: 'Web Admin (' + ip + ')', status: 'ONLINE' };
+                Object.keys(slots).forEach(function(k) {
+                  var key1 = rxBase + '::' + k;
+                  var key2 = rxBase + '.' + k;
+                  state[key1] = slots[k];
+                  state[key2] = slots[k];
+                  document.querySelectorAll('[data-rx="' + key1 + '"], [rx="' + key1 + '"], [data-rx="' + key2 + '"], [rx="' + key2 + '"]').forEach(function(el) {
+                    el.textContent = slots[k];
+                  });
+                });
+              }).catch(function() {});
               return;
             }
 
@@ -2501,6 +2730,30 @@ class DolphinWebEngine {
             return hex;
         };
 
+        const isLightBackground = (color) => {
+            if (!color) return false;
+            let r = 0, g = 0, b = 0, a = 1;
+            const hex6 = /^#([0-9a-f]{6})$/i.exec(color);
+            if (hex6) {
+                r = parseInt(hex6[1].slice(0, 2), 16);
+                g = parseInt(hex6[1].slice(2, 4), 16);
+                b = parseInt(hex6[1].slice(4, 6), 16);
+            } else {
+                const rgb = /^rgba?\(([^)]+)\)$/i.exec(color);
+                if (!rgb) return false;
+                const parts = rgb[1].split(',').map(v => parseFloat(v.trim()));
+                if (parts.length < 3 || parts.some(v => isNaN(v))) return false;
+                r = parts[0]; g = parts[1]; b = parts[2];
+                if (parts.length > 3) a = parts[3];
+            }
+            if (a < 0.7) return false;
+            const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+            return lum >= 0.72;
+        };
+
+        let hasLightBackground = false;
+        let hasExplicitTextColor = false;
+
         classes.forEach(c => {
             if (!c) return;
             if (c.startsWith('web:')) c = c.slice(4);
@@ -2573,13 +2826,29 @@ class DolphinWebEngine {
             else if (c === 'grid') styles.push('display:grid');
             else if (c === 'flex-row') styles.push('flex-direction:row');
             else if (c === 'flex-column' || c === 'flex-col') styles.push('flex-direction:column');
+            else if (c === 'center' || c === 'flex-center' || c === 'row-center' || c === 'flex-row-center') styles.push('display:flex;flex-direction:row;align-items:center;justify-content:center');
+            else if (c === 'col-center' || c === 'flex-col-center' || c === 'flexcol-center') styles.push('display:flex;flex-direction:column;align-items:center;justify-content:center');
             else if (c === 'items-center') styles.push('align-items:center');
             else if (c === 'justify-center') styles.push('justify-content:center');
             else if (c === 'justify-between') styles.push('justify-content:space-between');
             else if (c === 'flex-1') styles.push('flex:1;min-height:0;min-width:0');
             else if (c === 'w-full') styles.push('width:100%');
             else if (c === 'h-full') styles.push('height:100%');
+            else if (c === 'w-screen') styles.push('width:100vw');
+            else if (c === 'w-auto') styles.push('width:auto');
+            else if (c === 'w-fit') styles.push('width:fit-content');
+            else if (c === 'w-1/2') styles.push('width:50%');
+            else if (c === 'w-1/3') styles.push('width:33.333333%');
+            else if (c === 'w-2/3') styles.push('width:66.666667%');
+            else if (c === 'w-1/4') styles.push('width:25%');
+            else if (c === 'w-3/4') styles.push('width:75%');
             else if (c === 'h-auto') styles.push('height:auto !important');
+            else if (c === 'h-fit') styles.push('height:fit-content');
+            else if (c === 'h-1/2') styles.push('height:50%');
+            else if (c === 'h-1/3') styles.push('height:33.333333%');
+            else if (c === 'h-2/3') styles.push('height:66.666667%');
+            else if (c === 'h-1/4') styles.push('height:25%');
+            else if (c === 'h-3/4') styles.push('height:75%');
             else if (c === 'min-h-screen') styles.push('min-height:100vh');
             else if (c === 'h-screen') styles.push('height:100vh');
             else if (c === 'max-h-screen') styles.push('max-height:100vh');
@@ -2591,14 +2860,18 @@ class DolphinWebEngine {
 
             else if (c.startsWith('w-') && c !== 'w-full') {
                 const val = c.slice(2);
-                if (!isNaN(parseFloat(val)) && !val.includes('px') && !val.includes('%')) {
+                if (val.indexOf('/') !== -1) {
+                    // Fractions are resolved in the explicit branches above; never parseFloat('1/2').
+                } else if (!isNaN(parseFloat(val)) && !val.includes('px') && !val.includes('%')) {
                     styles.push(`width:${parseFloat(val) * 4}px`);
                 } else if (val.endsWith('px') || val.endsWith('rem') || val.endsWith('%') || val.endsWith('vw')) {
                     styles.push(`width:${val}`);
                 }
             } else if (c.startsWith('h-') && c !== 'h-full') {
                 const val = c.slice(2);
-                if (!isNaN(parseFloat(val)) && !val.includes('px') && !val.includes('%')) {
+                if (val.indexOf('/') !== -1) {
+                    // Fractions are resolved in the explicit branches above; never parseFloat('1/2').
+                } else if (!isNaN(parseFloat(val)) && !val.includes('px') && !val.includes('%')) {
                     styles.push(`height:${parseFloat(val) * 4}px`);
                 } else if (val.endsWith('px') || val.endsWith('rem') || val.endsWith('%') || val.endsWith('vh')) {
                     styles.push(`height:${val}`);
@@ -2658,13 +2931,25 @@ class DolphinWebEngine {
             } else if (c.startsWith('bg-') && !c.startsWith('bg-gradient-to-')) {
                 const colorKey = c.replace('bg-', '');
                 const resolved = resolveColorWithOpacity(colorKey);
-                if (resolved) styles.push(`background-color:${resolved}`);
+                if (resolved) {
+                    styles.push(`background-color:${resolved}`);
+                    if (isLightBackground(resolved)) hasLightBackground = true;
+                }
             } else if (c.startsWith('text-')) {
                 const colorKey = c.replace('text-', '');
                 const resolved = resolveColorWithOpacity(colorKey);
-                if (resolved) styles.push(`color:${resolved}`);
+                if (resolved) {
+                    styles.push(`color:${resolved}`);
+                    hasExplicitTextColor = true;
+                }
             }
         });
+
+        // Explicit light background (e.g. card bg-white) needs a readable dark default
+        // text colour so inherited headings/labels never become white-on-white.
+        if (hasLightBackground && !hasExplicitTextColor) {
+            styles.push('color:#0f172a');
+        }
 
         return styles.join(';');
     }

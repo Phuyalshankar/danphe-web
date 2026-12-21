@@ -19,8 +19,30 @@ const NESTED_TAB_MAX = 0x055F;
 function createIsolatedReg(declaredRegisters, symbolProvider) {
   let nextSubTab = NESTED_TAB_BASE;
   let nextDynamic = 0x8100;
+  const domainBases = {};
 
   return function scopedReg(schema, explicitBase) {
+    // 1. Register-backed Dynamic Array: const data = reg([...])
+    if (Array.isArray(schema)) {
+      const baseAddr = explicitBase !== undefined ? explicitBase : nextDynamic++;
+      const list = schema.slice();
+      const handle = {
+        _isRegList: true,
+        _name: 'list_' + baseAddr.toString(16),
+        reg: baseAddr,
+        slot: 0,
+        items: list,
+        get length() { return list.length; },
+        map(fn) { return list.map(fn); },
+        push(item) { list.push(item); return list.length; },
+        set(idx, item) { if (idx >= 0 && idx < list.length) list[idx] = item; return this; },
+        del(idx) { if (idx >= 0 && idx < list.length) list.splice(idx, 1); return this; },
+        clear() { list.length = 0; return this; }
+      };
+      declaredRegisters[handle._name] = handle;
+      return handle;
+    }
+
     const cleaned = String(schema || '').replace(/^reg\s+/i, '').replace(/;+$/, '').trim();
     const matchName = cleaned.match(/^([A-Za-z0-9_]+)\s*(\{|\(|::)/);
     const formName = matchName ? matchName[1].trim() : '';
@@ -36,11 +58,14 @@ function createIsolatedReg(declaredRegisters, symbolProvider) {
     if (resolvedBase === undefined && formName) {
       if (lowName === 'nav' || lowName === 'route') {
         resolvedBase = 10;
+      } else if (domainBases[lowName] !== undefined) {
+        resolvedBase = domainBases[lowName];
       } else if (lowName.endsWith('tab') || lowName.endsWith('route') || lowName.endsWith('nav')) {
         resolvedBase = nextSubTab <= NESTED_TAB_MAX ? nextSubTab++ : nextDynamic++;
       } else {
         resolvedBase = nextDynamic++;
       }
+      domainBases[lowName] = resolvedBase;
     }
 
     const handle = TitanRegisters.reg(schema, resolvedBase);
@@ -54,7 +79,7 @@ function createIsolatedReg(declaredRegisters, symbolProvider) {
 }
 
 function rewriteEsmModule(transpiledCode) {
-  let code = transpiledCode
+  const withImports = transpiledCode
     .replace(/import\s+([A-Za-z0-9_]+)\s+from\s+['"]([^'"]+)['"];?/g, (m, name, spec) => {
       if (spec.endsWith('.dolphin')) return '';
       return `const ${name} = __importDep(${JSON.stringify(spec)});`;
@@ -62,12 +87,12 @@ function rewriteEsmModule(transpiledCode) {
     .replace(/import\s*\{([^}]+)\}\s*from\s+['"]([^'"]+)['"];?/g, (m, names, spec) => {
       if (spec.endsWith('.dolphin')) return '';
       return `const { ${names} } = __importDep(${JSON.stringify(spec)});`;
-    })
-    .replace(/export\s+default\s+function\s+([A-Za-z0-9_]+)/g, 'module.exports = function $1')
-    .replace(/export\s+default\s+([^;\n]+);?/g, 'module.exports = $1;')
-    .replace(/export\s+function\s+([A-Za-z0-9_]+)/g, 'function $1')
-    .replace(/export\s+const\s+([A-Za-z0-9_]+)/g, 'const $1');
-  return code;
+    });
+  const modExp = TitanJSX.transformModuleExports(withImports);
+  const exportTail = modExp.exportExpr
+    ? `\nconst __danpheExp = (typeof ${modExp.exportExpr} !== 'undefined') ? ${modExp.exportExpr} : undefined;\nif (__danpheExp !== undefined) { module.exports = __danpheExp; if (__danpheExp && (typeof __danpheExp === 'object' || typeof __danpheExp === 'function')) module.exports.default = __danpheExp; }\n`
+    : '';
+  return modExp.code + exportTail;
 }
 
 function resolveImportPath(specifier, fromDir) {
@@ -167,7 +192,7 @@ class SharedJsxCompiler {
     const rootExport = loadModule(absEntry);
     const AppFn = typeof rootExport === 'function' ? rootExport : (rootExport && rootExport.default);
     if (typeof AppFn !== 'function') {
-      throw new Error(`SharedJsxCompiler: Entry '${absEntry}' must export default function App()`);
+      throw new Error(`SharedJsxCompiler: Entry '${absEntry}' must export default a component function`);
     }
 
     const rootVNode = TitanJSX.h(AppFn, options.props || {});

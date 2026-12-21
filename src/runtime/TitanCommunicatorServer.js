@@ -6,6 +6,11 @@
  * Hardened, Lightweight, Zero-Dependency Bidirectional Gateway Bridge for Danphe.
  * Bridges JSX Reactive Bus (rx/tx) ⇄ Physical Serial Ports ⇄ Outbound HTTP/APIs.
  *
+ * Serial transport speaks the Titan-Bus binary protocol (identical to MCU firmware):
+ *   • 6-Byte Micro SISO   'SI' (0x5349) — 16-bit register write (RX + TX)
+ *   • 7-Byte Secure SISO  'SS' (0x5353) — rolling-token XOR masked register write (RX)
+ *   • 24-Byte Macro       'TB' (0x5442) — command packet, surfaced as 'serial-macro' event (RX)
+ *
  * Hardening & Security Features:
  *  1. DoS Protection: Strict 1MB POST payload limit on all write endpoints.
  *  2. Memory Bounds: Capped register store (LRU eviction past 10,000 keys).
@@ -54,9 +59,9 @@ class TitanCommunicatorServer extends EventEmitter {
     // Registered API route definitions (Pattern -> Handler/Target)
     this.apiRoutes = new Map();
 
-    // Physical Serial Port connection handle & line buffer
+    // Physical Serial Port connection handle & binary RX accumulator (Titan-Bus protocol)
     this.serialPort = null;
-    this.serialBuffer = '';
+    this.serialRxBuffer = Buffer.alloc(0);
 
     // HTTP Server instance
     this.server = null;
@@ -81,7 +86,7 @@ class TitanCommunicatorServer extends EventEmitter {
    */
   attachSerialPort(port) {
     this.serialPort = port;
-    this.serialBuffer = '';
+    this.serialRxBuffer = Buffer.alloc(0);
 
     if (this.serialPort && typeof this.serialPort.on === 'function') {
       this.serialPort.on('data', (chunk) => {
@@ -97,77 +102,79 @@ class TitanCommunicatorServer extends EventEmitter {
   }
 
   /**
-   * Ingest raw chunks from serial port with newline buffering to prevent partial-frame errors
+   * Ingest raw bytes from the serial port and decode Titan-Bus binary frames.
+   * Partial frames are held in the RX accumulator until fully received.
    */
   _handleSerialChunk(chunk) {
     try {
-      this.serialBuffer += chunk.toString('utf8');
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      this.serialRxBuffer = this.serialRxBuffer.length
+        ? Buffer.concat([this.serialRxBuffer, bytes])
+        : bytes;
 
-      // Process complete newline-delimited frames
-      let nlIdx;
-      while ((nlIdx = this.serialBuffer.indexOf('\n')) !== -1) {
-        const line = this.serialBuffer.slice(0, nlIdx).trim();
-        this.serialBuffer = this.serialBuffer.slice(nlIdx + 1);
-        if (line) {
-          this._handleSerialLine(line);
+      const buf = this.serialRxBuffer;
+      let offset = 0;
+
+      while (offset < buf.length) {
+        // 1. 24-Byte Macro Packet 'TB' (0x5442) — consume by declared payload length
+        if (buf[offset] === 0x54 && buf[offset + 1] === 0x42) {
+          if (offset + 24 > buf.length) break;
+          const payloadLen = ((buf[offset + 12] << 24) | (buf[offset + 13] << 16) |
+                              (buf[offset + 14] << 8) | buf[offset + 15]) >>> 0;
+          if (payloadLen > 4096) { offset++; continue; } // Corrupt length → resync
+          const total = 24 + payloadLen;
+          if (offset + total > buf.length) break;
+
+          const cmd = buf[offset + 3];
+          const sender = ((buf[offset + 4] << 24) | (buf[offset + 5] << 16) |
+                          (buf[offset + 6] << 8) | buf[offset + 7]) >>> 0;
+          const payload = payloadLen > 0 ? Buffer.from(buf.subarray(offset + 24, offset + total)) : Buffer.alloc(0);
+          this.emit('serial-macro', { cmd, sender, payload, channel: 'serial' });
+          offset += total;
+          continue;
         }
+
+        // 2. 6-Byte Micro SISO 'SI' (0x5349) — direct 16-bit register write
+        if (buf[offset] === 0x53 && buf[offset + 1] === 0x49) {
+          if (offset + 6 > buf.length) break;
+          const reg = (buf[offset + 2] << 8) | buf[offset + 3];
+          const val = buf.readInt16BE(offset + 4);
+          this.writeRegister(reg, val, 'SERIAL_PORT');
+          offset += 6;
+          continue;
+        }
+
+        // 3. 7-Byte Secure SISO 'SS' (0x5353) — rolling-token XOR masked write
+        if (buf[offset] === 0x53 && buf[offset + 1] === 0x53) {
+          if (offset + 7 > buf.length) break;
+          const token = buf[offset + 2];
+          const mask = token | (token << 8);
+          const reg = ((buf[offset + 3] << 8) | buf[offset + 4]) ^ mask;
+          const rawVal = ((buf[offset + 5] << 8) | buf[offset + 6]) ^ mask;
+          const val = rawVal >= 0x8000 ? rawVal - 0x10000 : rawVal;
+          this.writeRegister(reg & 0xFFFF, val, 'SERIAL_PORT');
+          offset += 7;
+          continue;
+        }
+
+        offset++; // Resync on unknown byte
       }
 
-      // If buffer is a complete JSON packet without trailing newline, process immediately
-      const trimmed = this.serialBuffer.trim();
-      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-        this.serialBuffer = '';
-        this._handleSerialLine(trimmed);
-      }
-
-      // If buffer grows excessively without newlines, parse immediately as fallback
-      if (this.serialBuffer.length > 8192) {
-        const line = this.serialBuffer.trim();
-        this.serialBuffer = '';
-        if (line) this._handleSerialLine(line);
-      }
+      this.serialRxBuffer = offset >= buf.length ? Buffer.alloc(0) : Buffer.from(buf.subarray(offset));
     } catch (err) {
       this._recordError(400, `SERIAL_STREAM_ERROR: ${err.message}`);
     }
   }
 
   /**
-   * Process a single complete line from the serial stream
+   * Encode a 6-Byte Titan Micro SISO packet: ['S','I', reg_hi, reg_lo, val_hi, val_lo]
    */
-  _handleSerialLine(text) {
-    try {
-      // 1. JSON packet: {"reg": "temperature", "val": 24.5}
-      if (text.startsWith('{') && text.endsWith('}')) {
-        const parsed = JSON.parse(text);
-        if (parsed.reg !== undefined && parsed.val !== undefined) {
-          this.writeRegister(parsed.reg, parsed.val, 'SERIAL_PORT');
-          return;
-        }
-      }
-
-      // 2. KEY=VALUE syntax (safe slicing without truncating values with '=')
-      const eqIdx = text.indexOf('=');
-      if (eqIdx !== -1) {
-        const k = text.slice(0, eqIdx).trim();
-        const v = text.slice(eqIdx + 1).trim();
-        this.writeRegister(k, v, 'SERIAL_PORT');
-        return;
-      }
-
-      // 3. ADDR:VALUE syntax (single colon only, ignore '::')
-      const colonIdx = text.indexOf(':');
-      if (colonIdx !== -1 && text[colonIdx + 1] !== ':') {
-        const k = text.slice(0, colonIdx).trim();
-        const v = text.slice(colonIdx + 1).trim();
-        this.writeRegister(k, v, 'SERIAL_PORT');
-        return;
-      }
-
-      // Fallback
-      this.writeRegister('serial::raw', text, 'SERIAL_PORT');
-    } catch (err) {
-      this._recordError(400, `SERIAL_PARSE_ERROR: ${err.message}`);
-    }
+  _encodeSiso(reg, val) {
+    const buf = Buffer.alloc(6);
+    buf.writeUInt16BE(0x5349, 0);          // 'SI' magic
+    buf.writeUInt16BE(reg & 0xFFFF, 2);
+    buf.writeInt16BE(val, 4);
+    return buf;
   }
 
   /**
@@ -189,16 +196,18 @@ class TitanCommunicatorServer extends EventEmitter {
     this.registers.set(key, value);
     this.registers.set('bus::heartbeat', Date.now());
 
-    // Hardware serial transmission if writing to designated channels
-    if (sender !== 'SERIAL_PORT' && this.serialPort &&
-       (key.startsWith('hardware::') || key.startsWith('serial::out') || !isNaN(Number(key)))) {
-      try {
-        const payload = JSON.stringify({ reg: key, val: value }) + '\n';
-        if (typeof this.serialPort.write === 'function') {
-          this.serialPort.write(payload);
+    // Hardware serial transmission: emit a 6-Byte Titan SISO packet to the MCU.
+    // Only numeric 16-bit registers carry a binary payload (string channels stay bus-local).
+    if (sender !== 'SERIAL_PORT' && this.serialPort && typeof this.serialPort.write === 'function') {
+      const regNum = Number(key);
+      if (!isNaN(regNum) && regNum >= 0 && regNum <= 65535 &&
+          (typeof value === 'number' || typeof value === 'boolean')) {
+        try {
+          const numVal = typeof value === 'boolean' ? (value ? 1 : 0) : Math.round(value);
+          this.serialPort.write(this._encodeSiso(regNum, Math.max(-32768, Math.min(32767, numVal))));
+        } catch (err) {
+          this._recordError(500, `SERIAL_TX_ERROR: ${err.message}`);
         }
-      } catch (err) {
-        this._recordError(500, `SERIAL_TX_ERROR: ${err.message}`);
       }
     }
 
