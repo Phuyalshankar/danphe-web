@@ -313,6 +313,7 @@ const TITAN_ALIASES = Object.freeze({
 const _dynamicRegistry = new Map();
 const _dynamicSlots = new Map();
 let _nextDynamicAddress = 0x4000; // Zone 4: Dynamic User Registers (0x4000 - 0x7FFF)
+const _namedFormRegs = new Map(); // formName (lowercase) -> shared baseReg across components
 
 /**
  * 🏛️ FormRegister / Namespace Entity Representation
@@ -463,9 +464,27 @@ function defineRegisters(schema, explicitBase = null) {
     if (fieldsStr !== null) {
       const { fields, fieldTargets } = _parseFieldList(fieldsStr);
       const low = formName.toLowerCase();
-      const baseReg = (parsedExplicit !== null && !isNaN(parsedExplicit))
-        ? parsedExplicit
-        : ((low === 'nav' || low === 'route') ? 10 : (low === 'drawer' ? 0x0560 : (_nextDynamicAddress++)));
+      let baseReg;
+      if (parsedExplicit !== null && !isNaN(parsedExplicit)) {
+        baseReg = parsedExplicit;
+      } else if (low === 'nav' || low === 'route') {
+        baseReg = 10;
+      } else if (low === 'drawer') {
+        baseReg = 0x0560;
+      } else if (low === 'role') {
+        baseReg = 0x039B; // REG_ROLE_IS_SELF (18_TITAN_DATAIO_DB_PLAN.md §4)
+      } else if (low === 'profsync') {
+        baseReg = 0x0393; // REG_PROF_SYNC (18_TITAN_DATAIO_DB_PLAN.md §4)
+      } else if (low === 'deviceinfo') {
+        baseReg = 0x00A0; // REG_DEVICE_INFO
+      } else if (low === 'profileview') {
+        baseReg = 0x0399; // REG_PROFILE_VIEW_IMG (18_TITAN_DATAIO_DB_PLAN.md §4)
+      } else if (_namedFormRegs.has(low)) {
+        baseReg = _namedFormRegs.get(low);
+      } else {
+        baseReg = _nextDynamicAddress++;
+      }
+      if (low) _namedFormRegs.set(low, baseReg);
       return new FormRegister(baseReg, formName, fields, fieldTargets);
     } else {
       // Comma-separated list of standalone registers: "roomLight, roomTemp, fanSpeed"
@@ -641,6 +660,7 @@ function resetDynamicRegistry() {
   _dynamicRegistry.clear();
   _dynamicSlots.clear();
   _nextDynamicAddress = 0x4000;
+  _namedFormRegs.clear();
 }
 
 for (const [k, v] of Object.entries(TITAN_REGISTERS)) {

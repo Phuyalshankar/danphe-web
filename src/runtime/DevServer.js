@@ -1014,10 +1014,10 @@ class DevServer extends EventEmitter {
             const _route = req.url.split('?')[0];
             const _authEnforced = Boolean(process.env.DANPHE_AUTH_TOKEN || this.authVerifier);
             // The dev console (`/dashboard`, `/admin`) and its own status feed
-            // (`/api/status`, `/dolphin/server`) always open directly on the port for any
+            // (`/dolphin/server`) always open directly on the port for any
             // app (solar or plain web) — same as danphe-native. App-level JWT/RBAC gates
             // the app itself (its actions, uploads and event stream), not this console.
-            const _sensitive = (req.method === 'POST' && ((_route === '/action' && !this.beforeAction) || _route === '/upload' || _route === '/api/upload')) ||
+            const _sensitive = (req.method === 'POST' && ((_route === '/action' && !this.beforeAction) || _route === '/upload')) ||
                                (req.method === 'GET' && (_authEnforced && (!this.publicSse && (_route === '/sse' || _route === '/events'))));
             if (_sensitive && !isAuthorized(req)) {
                 cors(res);
@@ -1294,8 +1294,8 @@ class DevServer extends EventEmitter {
                 return;
             }
 
-            // 4. Server API JSON for Status & Connected Devices
-            if (url === '/dolphin/server' || url === '/api/status') {
+            // 4. Server Status & Connected Devices (dev console feed)
+            if (url === '/dolphin/server') {
                 cors(res);
                 res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
                 const localIP = this._getLocalIP();
@@ -1406,7 +1406,7 @@ class DevServer extends EventEmitter {
             }
 
             // 7B. 💽 TitanDisk Direct File Upload & Write to Disk Engine (POST /upload)
-            if ((url === '/upload' || url === '/api/upload') && req.method === 'POST') {
+            if (url === '/upload' && req.method === 'POST') {
                 const chunks = [];
                 let uploadBytes = 0;
                 let uploadTooLarge = false;

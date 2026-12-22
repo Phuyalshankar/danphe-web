@@ -623,6 +623,7 @@ class DolphinWebEngine {
             else if (cleanSrc.startsWith('../assets/')) cleanSrc = '/assets/' + cleanSrc.substring(10);
             else if (cleanSrc.startsWith('./assets/')) cleanSrc = '/assets/' + cleanSrc.substring(9);
             else if (cleanSrc.startsWith('assets/')) cleanSrc = '/assets/' + cleanSrc.substring(7);
+          else if (cleanSrc && !cleanSrc.startsWith('http') && !cleanSrc.startsWith('/') && !cleanSrc.startsWith('data:') && !cleanSrc.startsWith('disk://') && /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(cleanSrc)) cleanSrc = '/assets/' + cleanSrc;
             attrs.push(`src="${this._escapeHTML(cleanSrc)}"`);
         }
         if (htmlTag === 'video') {
@@ -1523,6 +1524,25 @@ class DolphinWebEngine {
                   }
                 }
               });
+
+              var keyElements = clone.querySelectorAll('[data-action^="key:"], [action^="key:"]');
+              keyElements.forEach(function(kEl) {
+                var rawAct = kEl.getAttribute('data-action') || kEl.getAttribute('action') || '';
+                var field = rawAct.slice(4).trim();
+                if (!field) return;
+                var val = item[field];
+                if (val === undefined) val = item[field.toLowerCase()];
+                if (val !== undefined && val !== null) {
+                  if (kEl.tagName === 'INPUT' || kEl.tagName === 'TEXTAREA') kEl.value = String(val);
+                  else kEl.textContent = String(val);
+                }
+              });
+              var mediaUri = String(item.avatar || item.image || item.photo || '');
+              if (mediaUri && (mediaUri.startsWith('http') || mediaUri.startsWith('/') || mediaUri.startsWith('./') || mediaUri.startsWith('assets/'))) {
+                clone.querySelectorAll('img').forEach(function(im) {
+                  im.src = mediaUri.startsWith('assets/') ? ('/' + mediaUri) : mediaUri;
+                });
+              }
               listEl.appendChild(clone);
             });
             listEl.setAttribute('data-rendered-ids', newIds);
@@ -1604,7 +1624,8 @@ class DolphinWebEngine {
 
             // 4. Simple, Comma-Separated, or Negated (!login) Route Match
             var routeReg = p.getAttribute('data-route-reg');
-            var regStateVal = routeReg ? String(state[routeReg] !== undefined ? state[routeReg] : (state['bus:' + routeReg] !== undefined ? state['bus:' + routeReg] : '0')) : null;
+            var pRxKey = p.getAttribute('data-rx') || p.getAttribute('rx') || '';
+            var regStateVal = routeReg ? String(state[routeReg] !== undefined ? state[routeReg] : (pRxKey && state[pRxKey] !== undefined ? state[pRxKey] : (state['bus:' + routeReg] !== undefined ? state['bus:' + routeReg] : '0'))) : null;
             var checkSingleMatch = function(tok) {
               var cleanTarget = tok.trim().toLowerCase();
               if (!cleanTarget) return false;
@@ -2221,9 +2242,11 @@ class DolphinWebEngine {
             var navTxVal = btn.getAttribute('data-tx-val');
             if (navTxVal === null) navTxVal = btn.getAttribute('tx-value');
             var navTxReg = btn.getAttribute('data-route-tx') || btn.getAttribute('data-tx');
-            if (navTxReg === '10' && navTxVal !== null) {
-              state['10'] = String(navTxVal);
-              state['bus:10'] = String(navTxVal);
+            if (navTxReg && navTxVal !== null) {
+              state[String(navTxReg)] = String(navTxVal);
+              state['bus:' + navTxReg] = String(navTxVal);
+              var navTxKey = btn.getAttribute('data-tx') || '';
+              if (navTxKey) state[navTxKey] = String(navTxVal);
               updateDOM();
             }
           }
@@ -2247,7 +2270,7 @@ class DolphinWebEngine {
 
             // 0. Live Device Discovery (matches Native TitanDeviceFinder.getDevice -> <list rx={...}>)
             if (lowerAct.startsWith('device:find') || lowerAct === 'getdevice') {
-              fetch('/api/status').then(function(r) { return r.json(); }).then(function(info) {
+              fetch('/dolphin/server').then(function(r) { return r.json(); }).then(function(info) {
                 var rows = [];
                 if (info && Array.isArray(info.ips)) {
                   info.ips.forEach(function(ip) {
@@ -2286,7 +2309,7 @@ class DolphinWebEngine {
 
             // 0b. Device Info (matches Native TitanDeviceManager.getDeviceInfo -> devInfo slots 1,2,4,6,8)
             if (lowerAct.startsWith('device:info') || lowerAct === 'getdeviceinfo') {
-              fetch('/api/status').then(function(r) { return r.json(); }).then(function(info) {
+              fetch('/dolphin/server').then(function(r) { return r.json(); }).then(function(info) {
                 var ip = (info && Array.isArray(info.ips) && info.ips[0]) ? info.ips[0] : (window.location.hostname || '127.0.0.1');
                 var devId = (info && Array.isArray(info.devices) && info.devices[0] && info.devices[0].id) ? info.devices[0].id : 'web-admin';
                 var ua = String(navigator.userAgent || '');

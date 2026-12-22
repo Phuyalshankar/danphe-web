@@ -859,6 +859,32 @@ class TitanJSXCompiler {
         if (extraTx) {
             action = action ? `${action}|${extraTx}` : extraTx;
         }
+        // Official MOV / slot-modulation directive:
+        //   mov="ext|alias|name->call.calleeExt"  OR  mov={{ src: 'ext|name', dest: call.calleeExt }}
+        if (props.mov !== undefined && props.mov !== null) {
+            const entries = Array.isArray(props.mov) ? props.mov : [props.mov];
+            for (const entry of entries) {
+                let srcCsv = '';
+                let destRaw = null;
+                if (typeof entry === 'string' && entry.includes('->')) {
+                    const arrow = entry.indexOf('->');
+                    srcCsv = entry.slice(0, arrow).split(/[|,]/).map(s => s.trim()).filter(Boolean).join(',');
+                    destRaw = entry.slice(arrow + 2).trim();
+                } else if (entry && typeof entry === 'object' && entry.src && entry.dest !== undefined) {
+                    srcCsv = String(entry.src).split(/[|,]/).map(s => s.trim()).filter(Boolean).join(',');
+                    destRaw = entry.dest;
+                }
+                if (srcCsv && destRaw !== null) {
+                    const destSym = this.resolveSymbol(destRaw);
+                    const dReg = (destSym && destSym.reg) ? destSym.reg : 0;
+                    const dSlot = (destSym && destSym.slot !== undefined) ? destSym.slot : 0;
+                    if (dReg > 0) {
+                        const seg = `mov:${srcCsv}->${dReg}:${dSlot}`;
+                        action = action ? `${action}|${seg}` : seg;
+                    }
+                }
+            }
+        }
         node.action = action;
 
         // Encode 24-byte layout packet with native tx/rx register wiring

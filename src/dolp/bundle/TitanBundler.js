@@ -72,12 +72,13 @@ function normalizeVNode(node, pageNum = null) {
     }
     const isRxText = props.rx !== undefined &&
         (tag === 'span' || tag === 'p' || tag === 'h1' || tag === 'h2' ||
-         tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6' || tag === 'label');
+         tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6' || tag === 'label' ||
+         tag === 'img' || tag === 'image');
     if (pageNum !== null && props.page === undefined &&
         props.tx === undefined && props.act === undefined &&
         props.action === undefined && props.target === undefined &&
         !isRxText &&
-        !(tag === 'list' && props.rx !== undefined)) {
+        !(tag === 'list' && (props.rx !== undefined || props.collection !== undefined))) {
         props.page = pageNum;
     }
     tag = String(tag).toLowerCase();
