@@ -126,6 +126,9 @@ function packMetaTail(record, protocolVer) {
     let alignCode = 0;
     if (s.textAlign === 'center') alignCode = 1;
     else if (s.textAlign === 'right') alignCode = 2;
+    const maxLines = Math.min(15, Math.max(0, s.maxLines || (s.truncate ? 1 : 0)));
+    // textAlign byte packs alignment (low nibble) + maxLines/truncate (high nibble).
+    const alignByte = ((maxLines & 0x0F) << 4) | (alignCode & 0x0F);
 
     const fxMode = s.fxMode || 0;
     // gradDir byte packs direction (low nibble) + DolphinCSS fxMode (high nibble).
@@ -140,7 +143,7 @@ function packMetaTail(record, protocolVer) {
     tail.writeUInt8(s.textShade || 0, 9);
     tail.writeUInt8(s.fontSizeSp || 0, 10);
     tail.writeUInt8(weightCode, 11);
-    tail.writeUInt8(alignCode, 12);
+    tail.writeUInt8(alignByte, 12);
     tail.writeUInt8(gradDir, 13);
     tail.writeUInt8(s.gradFromColorId || 0, 14);
     tail.writeUInt8(s.gradFromShade || 0, 15);

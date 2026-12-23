@@ -34,10 +34,14 @@ const ALIGNMENT_MAP = {
     'self-center': { slot: 18, self: 2 },
     'self-end':    { slot: 19, self: 3 },
 
-    // Text Align
-    'text-left':   { slot: 24, textAlign: 'left' },
-    'text-center': { slot: 25, textAlign: 'center', gravity: 1 },
-    'text-right':  { slot: 26, textAlign: 'right', gravity: 4 }
+    // Text Align & Truncation / Line-Clamp (packed in high nibble of textAlign byte)
+    'text-left':    { slot: 24, textAlign: 'left' },
+    'text-center':  { slot: 25, textAlign: 'center', gravity: 1 },
+    'text-right':   { slot: 26, textAlign: 'right', gravity: 4 },
+    'truncate':     { slot: 27, maxLines: 1 },
+    'line-clamp-1': { slot: 27, maxLines: 1 },
+    'line-clamp-2': { slot: 28, maxLines: 2 },
+    'line-clamp-3': { slot: 29, maxLines: 3 }
 };
 
 class Bank06_Alignment {
@@ -57,6 +61,7 @@ class Bank06_Alignment {
         if (item.items !== undefined) state.items = item.items;
         if (item.self !== undefined) state.self = item.self;
         if (item.textAlign !== undefined) state.textAlign = item.textAlign;
+        if (item.maxLines !== undefined) state.maxLines = item.maxLines;
 
         // Composite gravity for 4-bit 24-byte layout packet
         if (item.gravity !== undefined) {

@@ -399,13 +399,6 @@ class TitanJSXCompiler {
                 }
             }
             if (validHex) return { reg: parseInt(str, 16), slot: 0 };
-        } else {
-            let allDigits = true;
-            for (let i = 0; i < str.length; i++) {
-                const c = str.charCodeAt(i);
-                if (c < 48 || c > 57) { allDigits = false; break; }
-            }
-            if (allDigits) return { reg: parseInt(str, 10), slot: 0 };
         }
 
         if (this.declaredRegisters[str]) return this.declaredRegisters[str];
