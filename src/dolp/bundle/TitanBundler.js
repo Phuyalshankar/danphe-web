@@ -73,7 +73,7 @@ function normalizeVNode(node, pageNum = null) {
     const isRxText = props.rx !== undefined &&
         (tag === 'span' || tag === 'p' || tag === 'h1' || tag === 'h2' ||
          tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6' || tag === 'label' ||
-         tag === 'img' || tag === 'image');
+         tag === 'img' || tag === 'image' || tag === 'video');
     if (pageNum !== null && props.page === undefined &&
         props.tx === undefined && props.act === undefined &&
         props.action === undefined && props.target === undefined &&
