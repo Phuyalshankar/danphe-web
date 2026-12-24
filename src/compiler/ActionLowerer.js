@@ -163,7 +163,7 @@ function lowerAction(rawAction, ctx) {
     if (low.startsWith('sheet:')) {
         const verb = low.slice(6).split(':')[0];
         if (OPEN_CLOSE_TOGGLE[verb] !== undefined) {
-            return makeResult(REG.REG_DRAWER_BASE, 1, OPEN_CLOSE_TOGGLE[verb]);
+            return makeResult(REG.REG_DRAWER_BASE, 2, OPEN_CLOSE_TOGGLE[verb]);
         }
         if (strict) throw new Error(`[ActionLowerer] Unknown sheet action "${trimmed}" (expected sheet:open|close|toggle)`);
         return { lowered: false };
@@ -183,7 +183,7 @@ function lowerAction(rawAction, ctx) {
         if (OPEN_CLOSE_TOGGLE[verb] !== undefined) {
             const v = OPEN_CLOSE_TOGGLE[verb];
             if (side === 'right') return makeResult(REG.REG_DRAWER_BASE, 0, v);
-            if (side === 'bottom') return makeResult(REG.REG_DRAWER_BASE, 1, v);
+            if (side === 'bottom') return makeResult(REG.REG_DRAWER_BASE, 2, v);
             if (side === 'top') return makeResult(REG.REG_TOP_RAIL, 0, v);
             return makeResult(REG.REG_LEFT_DRAWER, 0, v);
         }

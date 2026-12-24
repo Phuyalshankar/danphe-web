@@ -14,7 +14,7 @@ test('ActionLowerer maps all legacy string actions to existing official register
     assert.deepEqual(lowerAction('modal:close'),    { lowered: true, reg: REG.REG_MODAL_CTRL,  slot: 0, val: 0, analog: false, action: `bus:${0x0520}:0:0` });
     assert.deepEqual(lowerAction('modal:toggle'),   { lowered: true, reg: REG.REG_MODAL_CTRL,  slot: 0, val: 2, analog: false, action: `bus:${0x0520}:0:2` });
     assert.deepEqual(lowerAction('rail:open:right'),{ lowered: true, reg: REG.REG_DRAWER_BASE, slot: 0, val: 1, analog: false, action: `bus:${0x0560}:0:1` });
-    assert.deepEqual(lowerAction('sheet:toggle'),   { lowered: true, reg: REG.REG_DRAWER_BASE, slot: 1, val: 2, analog: false, action: `bus:${0x0560}:1:2` });
+    assert.deepEqual(lowerAction('sheet:toggle'),   { lowered: true, reg: REG.REG_DRAWER_BASE, slot: 2, val: 2, analog: false, action: `bus:${0x0560}:2:2` });
     assert.deepEqual(lowerAction('toprail:open'),   { lowered: true, reg: REG.REG_TOP_RAIL,    slot: 0, val: 1, analog: false, action: `bus:${0x0562}:0:1` });
     assert.deepEqual(lowerAction('drawer:open'),    { lowered: true, reg: REG.REG_LEFT_DRAWER, slot: 0, val: 1, analog: false, action: `bus:${0x0563}:0:1` });
     assert.deepEqual(lowerAction('aside:close'),    { lowered: true, reg: REG.REG_LEFT_DRAWER, slot: 0, val: 0, analog: false, action: `bus:${0x0563}:0:0` });
@@ -91,7 +91,7 @@ test('TitanJSXCompiler lowers legacy string actions into pure register targets',
     assert.equal(tree.children[0].action, `bus:${0x0560}:0:1`);
 
     assert.equal(tree.children[1].props.targetReg, 0x0560);
-    assert.equal(tree.children[1].props.targetSlot, 1);
+    assert.equal(tree.children[1].props.targetSlot, 2);
     assert.equal(tree.children[1].props.targetVal, 2);
 
     assert.equal(tree.children[2].props.targetReg, 0x0500);
