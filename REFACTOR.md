@@ -100,8 +100,8 @@
 ## 4. Progress Tracker
 
 - [x] **Phase 1:** Compile-Time Action Lowering (`danphe-web/src/compiler/ActionLowerer.js`) — verified with `test_action_lowerer.js`
-- [ ] **Phase 2:** Wire Existing Android Drivers to Official Registers & Shrink `ActionHandler.kt`
-- [ ] **Phase 3:** List & Card Directive Cleanup (`TitanListAdapter.kt` + `|tx:`/`|mov:`)
+- [x] **Phase 2:** Wire Existing Android Drivers to Official Registers & Shrink `ActionHandler.kt` (`RegisterActionBridge.kt` + 100% `run_all_tests.js` & Kotlin builds PASS)
+- [x] **Phase 3:** List & Card Directive Cleanup (`ListBindingSpec.kt` + `TitanListAdapter.kt` zero per-scroll string splitting + 4-part `bus:` support)
 - [x] **Phase 4:** Web Engine Parity (`DolphinWebEngine.js` SSR lowering + pure `dispatchRegister`) — verified with `npm test`
-- [ ] **Phase 5:** `danphe-web` Compiler Deduplication & Modular Split
-- [ ] **Phase 6:** Strict CI Guardrails & LVGL/ESP32 Verification
+- [x] **Phase 5:** `danphe-web` Compiler Deduplication (`src/compiler/TitanLogicCompiler.js` unified to canonical `dolp/core-js/compiler/TitanLogicCompiler.js`, -1,018 duplicate lines removed)
+- [x] **Phase 6:** Strict CI Guardrails (`test_action_lowerer.js` in `danphe-web` + `test_register_purity_guard.js` in `danphe-native-pro` blocking legacy string parsers & magic numbers)

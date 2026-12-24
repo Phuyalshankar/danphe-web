@@ -128,3 +128,30 @@ test('DolphinWebEngine SSR emits pure bus:<reg>:<slot>:<val> instead of raw stri
     assert.ok(!html.includes('data-action="device:'), 'no raw device: string action in Web HTML');
     assert.ok(!html.includes('data-action="bulk:'), 'no raw bulk: string action in Web HTML');
 });
+
+test('CI Guardrail: danphe-web stays free of legacy string parsers, magic numbers, and duplicate compilers', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const webEngineSrc = fs.readFileSync(path.join(__dirname, '../src/web/DolphinWebEngine.js'), 'utf8');
+    const forbiddenWeb = [
+        "lowerAct.startsWith('device:find')",
+        "lowerAct.startsWith('device:info')",
+        "lowerAct.startsWith('bulk:')",
+        "lowerAct === 'drawer:toggle'",
+        "lowerAct === 'theme:toggle'",
+        "lowerAct === 'power:toggle'",
+        "lowerAct === 'counter::inc'"
+    ];
+    for (const pat of forbiddenWeb) {
+        assert.ok(!webEngineSrc.includes(pat), `CI Guardrail violated: forbidden legacy string parser "${pat}" re-introduced in DolphinWebEngine.js`);
+    }
+
+    const lowererSrc = fs.readFileSync(path.join(__dirname, '../src/compiler/ActionLowerer.js'), 'utf8');
+    assert.ok(lowererSrc.includes("require('../registers/TitanRegisters')"), 'ActionLowerer must import symbols from TitanRegisters.js');
+    for (const hex of ['0x0560', '0x0520', '0x000C', '0x00EF', '0x0179', '0x00A0', '0x00A2']) {
+        assert.ok(!lowererSrc.includes(hex), `CI Guardrail violated: magic hex "${hex}" found in ActionLowerer.js`);
+    }
+
+    const logicShim = fs.readFileSync(path.join(__dirname, '../src/compiler/TitanLogicCompiler.js'), 'utf8');
+    assert.ok(logicShim.split('\n').length <= 20, 'src/compiler/TitanLogicCompiler.js must stay a thin SSOT re-export');
+});
