@@ -479,6 +479,10 @@ function defineRegisters(schema, explicitBase = null) {
         baseReg = 0x00A0; // REG_DEVICE_INFO
       } else if (low === 'profileview') {
         baseReg = 0x0399; // REG_PROFILE_VIEW_IMG (18_TITAN_DATAIO_DB_PLAN.md §4)
+      } else if (low === 'history') {
+        baseReg = 0x03B0; // REG_HISTORY (07_LOCAL_STORAGE_AND_WAL.md §6)
+      } else if (low === 'p2p' || low === 'p2psync') {
+        baseReg = 0x03B1; // REG_P2P_SYNC (07_LOCAL_STORAGE_AND_WAL.md §7)
       } else if (_namedFormRegs.has(low)) {
         baseReg = _namedFormRegs.get(low);
       } else {

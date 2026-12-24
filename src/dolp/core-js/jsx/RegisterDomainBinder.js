@@ -202,6 +202,24 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
             declaredRegisters[`${varName}.${f}`] = sym;
             globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
         });
+    } else if (lower === 'p2p' || lower === 'p2psync') {
+        const slotMap = {
+            col: 1, collection: 1, target: 2, peer: 2,
+            payload: 3, draft: 3, text: 3, message: 3, data: 3,
+            send: 4, push: 4, status: 5, clear: 6, count: 7,
+            tag: 8, type: 8, group: 9, room: 9
+        };
+        let nextAppSlot = 48;
+        declaredRegisters[varName].reg = 0x03B1;
+        declaredRegisters[varName].slot = 0;
+        globalSymbolTable.register(varName, 0x03B1, 0);
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            const slot = slotMap[fLow] !== undefined ? slotMap[fLow] : (nextAppSlot <= 255 ? nextAppSlot++ : 255);
+            const sym = { reg: 0x03B1, slot };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
     } else if (lower === 'history') {
         const slotMap = {
             cmd: 1, record: 1, undo: 2, redo: 3, clear: 4, count: 5, cursor: 6,
