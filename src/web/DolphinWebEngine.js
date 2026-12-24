@@ -2442,6 +2442,35 @@ class DolphinWebEngine {
                 return true;
               }
 
+              // 0x5001 REG_TIMER_PULSE_MS: slot 3 = Analog Wave Loop (0=stop, 1=ramp, 2=pingpong, 3=sine)
+              if (reg === 0x5001) {
+                window.__titanWave = window.__titanWave || { mode: 0, targetReg: 0x4102, periodMs: 1200, min: 0, max: 255, raf: 0, ticks: 0 };
+                var wv = window.__titanWave;
+                if (slot === 4 && numVal >= 0x4000 && numVal <= 0x44FF) { wv.targetReg = numVal; return true; }
+                if (slot === 5 && numVal >= 50) { wv.periodMs = numVal; return true; }
+                if (slot === 6) { wv.min = Math.max(0, Math.min(255, Number(numVal) | 0)); return true; }
+                if (slot === 7) { wv.max = Math.max(0, Math.min(255, Number(numVal) | 0)); return true; }
+                if (slot === 3) {
+                  wv.mode = Number(numVal) | 0;
+                  if (wv.raf) { cancelAnimationFrame(wv.raf); wv.raf = 0; }
+                  if (wv.mode >= 1 && wv.mode <= 3) {
+                    var startT = performance.now();
+                    var stepWave = function(now) {
+                      if (!wv.mode) return;
+                      var t = ((now - startT) % wv.periodMs) / wv.periodMs;
+                      var norm = wv.mode === 1 ? t : (wv.mode === 2 ? (t < 0.5 ? t * 2 : (1 - t) * 2) : (0.5 - 0.5 * Math.cos(t * 2 * Math.PI)));
+                      var bv = Math.max(0, Math.min(255, Math.round(wv.min + (wv.max - wv.min) * norm)));
+                      wv.ticks++;
+                      state[0x5101] = wv.ticks;
+                      dispatchRegister(wv.targetReg, 0, bv, 'bus:analog:' + wv.targetReg + ':' + bv);
+                      wv.raf = requestAnimationFrame(stepWave);
+                    };
+                    wv.raf = requestAnimationFrame(stepWave);
+                  }
+                  return true;
+                }
+              }
+
               // 0x4000 - 0x44FF Titan-Bus Analog Byte Channels (UINT8 0..255 clamped)
               if (reg >= 0x4000 && reg <= 0x44FF) {
                 var aVal = isNaN(Number(numVal)) ? 0 : Math.max(0, Math.min(255, Number(numVal) | 0));

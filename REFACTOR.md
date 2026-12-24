@@ -105,3 +105,5 @@
 - [x] **Phase 4:** Web Engine Parity (`DolphinWebEngine.js` SSR lowering + pure `dispatchRegister`) — verified with `npm test`
 - [x] **Phase 5:** `danphe-web` Compiler Deduplication (`src/compiler/TitanLogicCompiler.js` unified to canonical `dolp/core-js/compiler/TitanLogicCompiler.js`, -1,018 duplicate lines removed)
 - [x] **Phase 6:** Strict CI Guardrails (`test_action_lowerer.js` in `danphe-web` + `test_register_purity_guard.js` in `danphe-native-pro` blocking legacy string parsers & magic numbers)
+- [x] **Phase 7:** Hardware Analog Animation Engine (`0x4100–0x4104` Analog Transform Bank + `0x5001` 60Hz Timer Wave + `0x5101` Counter on Android & Web)
+- [x] **Phase 8:** Optional Universal LED/LCD Display Pack (`0x017C REG_EXT_DISPLAY` — Pure C `core-cpp/display/titan_ext_display.c` + `packs/titan-display/` with `-Pdisplay=false` 0-byte isolation)

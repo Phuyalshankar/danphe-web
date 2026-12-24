@@ -262,7 +262,9 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
     } else {
         const semanticBases = {
             userprofile: 0x8100, survey: 0x0168, locationsurvey: 0x0168,
-            audionote: 0x0747, audiouri: 0x0748, serial: 0x017B, drawer: 0x0560
+            audionote: 0x0747, audiouri: 0x0748, serial: 0x017B, drawer: 0x0560,
+            extdisplay: 0x017C, ipixel: 0x017C, led: 0x017C,
+            analog: 0x4100, transform: 0x4100, anim: 0x4700, timer: 0x5001
         };
         const provider = compilerClass._currentProvider;
         if (provider && provider.semanticBases) {

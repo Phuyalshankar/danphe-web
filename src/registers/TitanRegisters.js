@@ -35,6 +35,20 @@ const TITAN_REGISTERS = Object.freeze({
   REG_KEYPAD_LAST_KEY: 1001,
   REG_ANALOG_MIN: 0x4000,
   REG_ANALOG_MAX: 0x44FF,
+  REG_EXT_DISPLAY: 0x017C,
+  REG_VIDEO_OPACITY: 0x4100,
+  REG_VIDEO_SCALE: 0x4101,
+  REG_VIDEO_ROTATION: 0x4102,
+  REG_VIDEO_POS_X: 0x4103,
+  REG_VIDEO_POS_Y: 0x4104,
+  REG_ANIM_STAGE: 0x4700,
+  REG_ANIM_OPCODE: 0x4701,
+  REG_ANIM_DURATION: 0x4702,
+  REG_ANIM_EASING: 0x4703,
+  REG_ANIM_TARGET: 0x4704,
+  REG_ANIM_TRIGGER: 0x4705,
+  REG_TIMER_PULSE_MS: 0x5001,
+  REG_COUNTER_CURRENT: 0x5101,
 
   // ZONE 0B: Starter & Counter Module (0x0200 - 0x021F)
   REG_COUNTER: 0x0200,
@@ -495,6 +509,14 @@ function defineRegisters(schema, explicitBase = null) {
         baseReg = 0x03B0; // REG_HISTORY (07_LOCAL_STORAGE_AND_WAL.md §6)
       } else if (low === 'p2p' || low === 'p2psync') {
         baseReg = 0x03B1; // REG_P2P_SYNC (07_LOCAL_STORAGE_AND_WAL.md §7)
+      } else if (low === 'extdisplay' || low === 'ipixel' || low === 'led') {
+        baseReg = 0x017C; // REG_EXT_DISPLAY (Universal LED Matrix / LCD / Signage)
+      } else if (low === 'anim' || low === 'motion') {
+        baseReg = 0x4700; // REG_ANIM_STAGE..TRIGGER (0x4700-0x4705)
+      } else if (low === 'analog' || low === 'transform') {
+        baseReg = 0x4100; // REG_VIDEO_OPACITY..POS_Y (0x4100-0x4105)
+      } else if (low === 'timer') {
+        baseReg = 0x5001; // REG_TIMER_PULSE_MS
       } else if (_namedFormRegs.has(low)) {
         baseReg = _namedFormRegs.get(low);
       } else {
