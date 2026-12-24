@@ -202,6 +202,23 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
             declaredRegisters[`${varName}.${f}`] = sym;
             globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
         });
+    } else if (lower === 'history') {
+        const slotMap = {
+            cmd: 1, record: 1, undo: 2, redo: 3, clear: 4, count: 5, cursor: 6,
+            watchreg: 16, watch: 16, unwatchreg: 17, unwatch: 17,
+            filter: 18, sortorder: 19, sort: 19, tag: 20, list: 32
+        };
+        let nextAppSlot = 48;
+        declaredRegisters[varName].reg = 0x03B0;
+        declaredRegisters[varName].slot = 0;
+        globalSymbolTable.register(varName, 0x03B0, 0);
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            const slot = slotMap[fLow] !== undefined ? slotMap[fLow] : (nextAppSlot <= 255 ? nextAppSlot++ : 255);
+            const sym = { reg: 0x03B0, slot };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
     } else if (lower === 'modal' || lower === 'message') {
         const canonical = {
             state: 'Modal.ctrl.state', presentation: 'Modal.ctrl.presentation',
