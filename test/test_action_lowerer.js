@@ -155,3 +155,14 @@ test('CI Guardrail: danphe-web stays free of legacy string parsers, magic number
     const logicShim = fs.readFileSync(path.join(__dirname, '../src/compiler/TitanLogicCompiler.js'), 'utf8');
     assert.ok(logicShim.split('\n').length <= 20, 'src/compiler/TitanLogicCompiler.js must stay a thin SSOT re-export');
 });
+
+test('TitanPatro verified 2000-2099 BS dates match dolphin-cpp patro.hpp 1:1', () => {
+    const Patro = require('../src/core/TitanPatro');
+    assert.equal(Patro.fromAD(1943, 4, 14).isoBs, '2000-01-01');
+    assert.equal(Patro.fromAD(2023, 4, 14).isoBs, '2080-01-01');
+    assert.equal(Patro.fromAD(2024, 4, 13).isoBs, '2081-01-01');
+    assert.equal(Patro.fromAD(2025, 4, 14).isoBs, '2082-01-01');
+    assert.equal(Patro.fromAD(2026, 4, 14).isoBs, '2083-01-01');
+    assert.equal(Patro.fromAD(2026, 12, 24).isoBs, '2083-09-09');
+    assert.equal(Patro.fromAD(2027, 4, 14).isoBs, '2084-01-01');
+});
