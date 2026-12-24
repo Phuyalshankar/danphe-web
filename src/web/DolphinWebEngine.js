@@ -9,6 +9,7 @@ const WebStateEngine = require('./WebStateEngine');
 const WebMultimedia = require('./WebMultimedia');
 const WebNavigation = require('./WebNavigation');
 const WebResilienceRuntime = require('./WebResilienceRuntime');
+const { lowerAction } = require('../compiler/ActionLowerer');
 
 let titanDomBundle = '';
 try {
@@ -503,12 +504,15 @@ class DolphinWebEngine {
             if ((!isNaN(Number(txVal)) || (typeof txVal === 'string' && (txVal.startsWith('0x') || txVal.startsWith('0X')))) && !String(txVal).includes(':')) {
                 busAction = (txValue !== null && txValue !== undefined) ? `bus:write:${txVal}:${txValue}` : `bus:${txVal}`;
             } else {
-                busAction = String(txVal);
+                const loweredTx = lowerAction(String(txVal), { strict: false });
+                busAction = loweredTx.lowered ? loweredTx.action : String(txVal);
             }
 
             let finalAction = busAction;
             if (props.action && String(props.action) !== String(txVal) && String(props.action) !== busAction) {
-                finalAction = `${busAction};${props.action}`;
+                const loweredAct = lowerAction(String(props.action), { strict: false });
+                const actPart = loweredAct.lowered ? loweredAct.action : String(props.action);
+                if (actPart !== busAction) finalAction = `${busAction};${actPart}`;
             }
 
             attrs.push(`tx="${this._escapeHTML(txVal)}"`);
@@ -649,8 +653,11 @@ class DolphinWebEngine {
             attrs.push(`data-target="${this._escapeHTML(effectiveTarget)}"`);
             attrs.push(`target="${this._escapeHTML(effectiveTarget)}"`);
         }
-        if (cardAct && cardAct.startsWith('bulk:') && !attrs.some(a => a.startsWith('data-action='))) {
-            attrs.push(`data-action="${this._escapeHTML(cardAct)}"`);
+        if (cardAct && !attrs.some(a => a.startsWith('data-action='))) {
+            const loweredCardAct = lowerAction(cardAct, { strict: false });
+            if (loweredCardAct.lowered) {
+                attrs.push(`data-action="${this._escapeHTML(loweredCardAct.action)}"`);
+            }
         }
         if (props.slot !== undefined) {
             attrs.push(`slot="${this._escapeHTML(props.slot)}"`);
@@ -2268,93 +2275,190 @@ class DolphinWebEngine {
               return;
             }
 
-            // 0. Live Device Discovery (matches Native TitanDeviceFinder.getDevice -> <list rx={...}>)
-            if (lowerAct.startsWith('device:find') || lowerAct === 'getdevice') {
-              fetch('/dolphin/server').then(function(r) { return r.json(); }).then(function(info) {
-                var rows = [];
-                if (info && Array.isArray(info.ips)) {
-                  info.ips.forEach(function(ip) {
-                    rows.push({ name: 'DanpheHost (' + ip + ')', subtitle: ip + ' · TCP', status: 'ONLINE' });
-                    rows.push({ name: 'HTTP (' + ip + ':' + (info.httpPort || 9090) + ')', subtitle: ip + ' · HTTP', status: 'ONLINE' });
-                  });
-                }
-                if (info && Array.isArray(info.devices)) {
-                  info.devices.forEach(function(d) {
-                    rows.push({ name: 'Device ' + (d.id || ''), subtitle: String(d.addr || '').replace(/^::ffff:/, '') + ' · ' + (d.screen || 'Home'), status: 'ONLINE' });
-                  });
-                }
-                var rxKey = btn.getAttribute('data-rx') || btn.getAttribute('rx') || '';
-                var targetList = rxKey ? document.querySelector('div[data-rx="' + rxKey + '"], div[rx="' + rxKey + '"], list[data-rx="' + rxKey + '"], list[rx="' + rxKey + '"]') : null;
-                if (!targetList) {
-                  var scope = btn.closest('[data-page], [page]') || document.body;
-                  targetList = scope.querySelector('[data-collection], list');
-                }
-                if (targetList) {
-                  targetList.removeAttribute('tb-text');
-                  if (!targetList.hasAttribute('data-row-tpl')) targetList.setAttribute('data-row-tpl', targetList.innerHTML);
-                  var tpl = targetList.getAttribute('data-row-tpl') || '';
-                  targetList.innerHTML = rows.map(function(row) {
-                    var wrap = document.createElement('div');
-                    wrap.innerHTML = tpl;
-                    wrap.querySelectorAll('[data-action^="key:"], [action^="key:"]').forEach(function(el) {
-                      var k = (el.getAttribute('data-action') || el.getAttribute('action') || '').slice(4).trim().toLowerCase();
-                      if (row[k] !== undefined) el.textContent = String(row[k]);
+            // Official 16-Bit Register Dispatcher (SSOT: TitanRegisters.js)
+            function dispatchRegister(reg, slot, targetVal, rawActionStr) {
+              var numVal = (targetVal !== null && targetVal !== undefined && targetVal !== '' && !isNaN(Number(targetVal))) ? Number(targetVal) : targetVal;
+
+              // 0x0001 SYS_POWER (2 = toggle, 0/1 = set)
+              if (reg === 0x0001) {
+                var nextPow = (numVal === 2 || numVal === undefined) ? ((state.power !== undefined ? state.power : 1) ? 0 : 1) : (numVal ? 1 : 0);
+                state.power = nextPow;
+                state[reg] = nextPow;
+                notifyStateListeners(String(reg), nextPow);
+                updateDOM();
+                return true;
+              }
+
+              // 0x0005 SYS_AUTH_ROLE (0 = logout / clear session)
+              if (reg === 0x0005 && numVal === 0) {
+                state[0x0003] = '';
+                state[0x0005] = 0;
+                state['user.role'] = '';
+                notifyStateListeners(String(reg), 0);
+                updateDOM();
+                postAction(rawActionStr, 0, triggerValues);
+                return true;
+              }
+
+              // 0x000C SYS_THEME_MODE (0=system, 1=light, 2=dark, 3=toggle)
+              if (reg === 0x000C) {
+                var curTheme = state.theme === 'light' ? 'light' : 'dark';
+                var nextTheme = numVal === 1 ? 'light' : (numVal === 2 ? 'dark' : (numVal === 0 ? 'system' : (curTheme === 'dark' ? 'light' : 'dark')));
+                state.theme = nextTheme;
+                state[reg] = nextTheme === 'light' ? 1 : (nextTheme === 'dark' ? 2 : 0);
+                document.documentElement.classList.toggle('dark', nextTheme === 'dark');
+                document.body.classList.toggle('dark', nextTheme === 'dark');
+                notifyStateListeners(String(reg), state[reg]);
+                updateDOM();
+                return true;
+              }
+
+              // 0x00A2 REG_DEV_DEVICES (Live LAN Device Discovery -> <list>)
+              if (reg === 0x00A2) {
+                fetch('/dolphin/server').then(function(r) { return r.json(); }).then(function(info) {
+                  var rows = [];
+                  if (info && Array.isArray(info.ips)) {
+                    info.ips.forEach(function(ip) {
+                      rows.push({ name: 'DanpheHost (' + ip + ')', subtitle: ip + ' · TCP', status: 'ONLINE' });
+                      rows.push({ name: 'HTTP (' + ip + ':' + (info.httpPort || 9090) + ')', subtitle: ip + ' · HTTP', status: 'ONLINE' });
                     });
-                    return wrap.innerHTML;
-                  }).join('');
-                }
-              }).catch(function() {});
-              return;
-            }
+                  }
+                  if (info && Array.isArray(info.devices)) {
+                    info.devices.forEach(function(d) {
+                      rows.push({ name: 'Device ' + (d.id || ''), subtitle: String(d.addr || '').replace(/^::ffff:/, '') + ' · ' + (d.screen || 'Home'), status: 'ONLINE' });
+                    });
+                  }
+                  var rxKey = btn.getAttribute('data-rx') || btn.getAttribute('rx') || '';
+                  var targetList = rxKey ? document.querySelector('div[data-rx="' + rxKey + '"], div[rx="' + rxKey + '"], list[data-rx="' + rxKey + '"], list[rx="' + rxKey + '"]') : null;
+                  if (!targetList) {
+                    var scope = btn.closest('[data-page], [page]') || document.body;
+                    targetList = scope.querySelector('[data-collection], list');
+                  }
+                  if (targetList) {
+                    targetList.removeAttribute('tb-text');
+                    if (!targetList.hasAttribute('data-row-tpl')) targetList.setAttribute('data-row-tpl', targetList.innerHTML);
+                    var tpl = targetList.getAttribute('data-row-tpl') || '';
+                    targetList.innerHTML = rows.map(function(row) {
+                      var wrap = document.createElement('div');
+                      wrap.innerHTML = tpl;
+                      wrap.querySelectorAll('[data-action^="key:"], [action^="key:"]').forEach(function(el) {
+                        var k = (el.getAttribute('data-action') || el.getAttribute('action') || '').slice(4).trim().toLowerCase();
+                        if (row[k] !== undefined) el.textContent = String(row[k]);
+                      });
+                      return wrap.innerHTML;
+                    }).join('');
+                  }
+                }).catch(function() {});
+                return true;
+              }
 
-            // 0b. Device Info (matches Native TitanDeviceManager.getDeviceInfo -> devInfo slots 1,2,4,6,8)
-            if (lowerAct.startsWith('device:info') || lowerAct === 'getdeviceinfo') {
-              fetch('/dolphin/server').then(function(r) { return r.json(); }).then(function(info) {
-                var ip = (info && Array.isArray(info.ips) && info.ips[0]) ? info.ips[0] : (window.location.hostname || '127.0.0.1');
-                var devId = (info && Array.isArray(info.devices) && info.devices[0] && info.devices[0].id) ? info.devices[0].id : 'web-admin';
-                var ua = String(navigator.userAgent || '');
-                var model = (ua.indexOf('Windows') >= 0 ? 'Windows' : (ua.indexOf('Mac') >= 0 ? 'macOS' : (ua.indexOf('Linux') >= 0 ? 'Linux' : 'Browser'))) + ' Web Admin';
-                var rxBase = (btn.getAttribute('data-rx') || btn.getAttribute('rx') || 'devInfo').split('::')[0].split('.')[0];
-                var slots = { id: devId, ip: ip, ispIp: ip, model: model, username: 'Web Admin (' + ip + ')', status: 'ONLINE' };
-                Object.keys(slots).forEach(function(k) {
-                  var key1 = rxBase + '::' + k;
-                  var key2 = rxBase + '.' + k;
-                  state[key1] = slots[k];
-                  state[key2] = slots[k];
-                  document.querySelectorAll('[data-rx="' + key1 + '"], [rx="' + key1 + '"], [data-rx="' + key2 + '"], [rx="' + key2 + '"]').forEach(function(el) {
-                    el.textContent = slots[k];
+              // 0x00A0 REG_DEVICE_INFO (Device Identity Slots)
+              if (reg === 0x00A0) {
+                fetch('/dolphin/server').then(function(r) { return r.json(); }).then(function(info) {
+                  var ip = (info && Array.isArray(info.ips) && info.ips[0]) ? info.ips[0] : (window.location.hostname || '127.0.0.1');
+                  var devId = (info && Array.isArray(info.devices) && info.devices[0] && info.devices[0].id) ? info.devices[0].id : 'web-admin';
+                  var ua = String(navigator.userAgent || '');
+                  var model = (ua.indexOf('Windows') >= 0 ? 'Windows' : (ua.indexOf('Mac') >= 0 ? 'macOS' : (ua.indexOf('Linux') >= 0 ? 'Linux' : 'Browser'))) + ' Web Admin';
+                  var rxBase = (btn.getAttribute('data-rx') || btn.getAttribute('rx') || 'devInfo').split('::')[0].split('.')[0];
+                  var slots = { id: devId, ip: ip, ispIp: ip, model: model, username: 'Web Admin (' + ip + ')', status: 'ONLINE' };
+                  Object.keys(slots).forEach(function(k) {
+                    var key1 = rxBase + '::' + k;
+                    var key2 = rxBase + '.' + k;
+                    state[key1] = slots[k];
+                    state[key2] = slots[k];
+                    document.querySelectorAll('[data-rx="' + key1 + '"], [rx="' + key1 + '"], [data-rx="' + key2 + '"], [rx="' + key2 + '"]').forEach(function(el) {
+                      el.textContent = slots[k];
+                    });
                   });
-                });
-              }).catch(function() {});
-              return;
+                }).catch(function() {});
+                return true;
+              }
+
+              // 0x00EF TARGET_BATCH (1=delete, 2=cancel/clear, 3=all, 4=download, 5=share)
+              if (reg === 0x00EF) {
+                var resetBulkChrome = function() {
+                  document.querySelectorAll('.titan-selected').forEach(function(el) { el.classList.remove('titan-selected'); });
+                  document.querySelectorAll('appbar.flipped, tabbar.flipped, .titan-flipcard.flipped, flip-card.flipped').forEach(function(el) { el.classList.remove('flipped'); });
+                  state.bulkSelected = [];
+                  updateDOM();
+                };
+                if (numVal === 2) { resetBulkChrome(); return true; }
+                if (numVal === 1) {
+                  if (!btn.hasAttribute('data-no-confirm') && !confirm('Delete selected item(s)?')) return true;
+                  postAction(rawActionStr, numVal, triggerValues);
+                  resetBulkChrome();
+                  return true;
+                }
+                if (numVal === 4 || numVal === 5) {
+                  postAction(rawActionStr, numVal, triggerValues);
+                  resetBulkChrome();
+                  return true;
+                }
+                return true;
+              }
+
+              // 0x0201 - 0x0203 Starter Counter Registers
+              if (reg === 0x0201 || reg === 0x0202 || reg === 0x0203) {
+                var curCnt = parseInt(state['counter::value'] !== undefined ? state['counter::value'] : (state['512'] !== undefined ? state['512'] : (state.counter || 0)), 10);
+                var nextCnt = reg === 0x0201 ? ((isNaN(curCnt) ? 0 : curCnt) + 1) : (reg === 0x0202 ? Math.max(0, (isNaN(curCnt) ? 0 : curCnt) - 1) : 0);
+                state['counter::value'] = nextCnt;
+                state['512'] = nextCnt;
+                state['0x200'] = nextCnt;
+                state.counter = nextCnt;
+                notifyStateListeners('512', nextCnt);
+                updateDOM();
+                return true;
+              }
+
+              // 0x0500 REG_NAV_CTRL (slot=0, val=2 POP / back)
+              if (reg === 0x0500 && slot === 0 && numVal === 2) {
+                if (typeof window !== 'undefined' && window.history) window.history.back();
+                return true;
+              }
+
+              // 0x0520 REG_MODAL_CTRL (0=close, 1=open, 2=toggle)
+              if (reg === 0x0520) {
+                var nextModal = numVal === 2 ? (state[reg] ? 0 : 1) : (numVal ? 1 : 0);
+                state[reg] = nextModal;
+                state['bus:' + reg] = nextModal;
+                notifyStateListeners(String(reg), nextModal);
+                updateDOM();
+                return true;
+              }
+
+              // 0x0560 - 0x0563 drawer.* (right/bottom/top/left: 0=close, 1=open, 2=toggle)
+              if (reg >= 0x0560 && reg <= 0x0563) {
+                var drawerKey = reg + ':' + (slot || 0);
+                var curOpen = !!(state[drawerKey] || (reg === 0x0563 && state.drawerOpen));
+                var nextOpen = numVal === 2 ? !curOpen : !!numVal;
+                state[drawerKey] = nextOpen ? 1 : 0;
+                state[reg] = nextOpen ? 1 : 0;
+                if (reg === 0x0563) {
+                  state.drawerOpen = nextOpen;
+                  state['drawer'] = nextOpen ? 'open' : 'closed';
+                }
+                notifyStateListeners(String(reg), nextOpen ? 1 : 0);
+                updateDOM();
+                return true;
+              }
+
+              // 0x4000 - 0x44FF Titan-Bus Analog Byte Channels (UINT8 0..255 clamped)
+              if (reg >= 0x4000 && reg <= 0x44FF) {
+                var aVal = isNaN(Number(numVal)) ? 0 : Math.max(0, Math.min(255, Number(numVal) | 0));
+                state[reg] = aVal;
+                state['bus:' + reg] = aVal;
+                document.documentElement.style.setProperty('--titan-analog-' + reg, String(aVal));
+                document.documentElement.style.setProperty('--titan-analog-' + reg + '-pct', (aVal / 255).toFixed(3));
+                document.querySelectorAll('input[type="range"][data-tx="' + reg + '"], input[type="range"][tx="' + reg + '"]').forEach(function(sl) { sl.value = String(aVal); });
+                notifyStateListeners(String(reg), aVal);
+                updateDOM();
+                return true;
+              }
+
+              return false;
             }
 
-            // 1. Counter Actions (Pure JS Web Logic)
-            if (lowerAct === 'counter::inc' || lowerAct === 'counter:increment' || lowerAct === 'counter.increment' || lowerAct === 'app.increment') {
-              var cur = parseInt(state['counter::value'] !== undefined ? state['counter::value'] : (state['512'] !== undefined ? state['512'] : (state.counter || 0)), 10);
-              var next = (isNaN(cur) ? 0 : cur) + 1;
-              state['counter::value'] = next;
-              state['512'] = next;
-              state['0x200'] = next;
-              state.counter = next;
-              updateDOM();
-            } else if (lowerAct === 'counter::dec' || lowerAct === 'counter:decrement' || lowerAct === 'counter.decrement' || lowerAct === 'app.decrement') {
-              var cur = parseInt(state['counter::value'] !== undefined ? state['counter::value'] : (state['512'] !== undefined ? state['512'] : (state.counter || 0)), 10);
-              var next = (isNaN(cur) || cur <= 0) ? 0 : cur - 1;
-              state['counter::value'] = next;
-              state['512'] = next;
-              state['0x200'] = next;
-              state.counter = next;
-              updateDOM();
-            } else if (lowerAct === 'counter::reset' || lowerAct === 'counter:reset' || lowerAct === 'app.resetall' || lowerAct === 'store.reset' || lowerAct === 'app.reset') {
-              state['counter::value'] = 0;
-              state['512'] = 0;
-              state['0x200'] = 0;
-              state.counter = 0;
-              updateDOM();
-            }
-
-            // 2. Universal Navigation and Slot Action Handler
+            // 1. Universal Navigation and Slot Action Handler
             if (lowerAct.startsWith('nav::') || lowerAct.startsWith('nav:') || lowerAct.startsWith('tab:') || lowerAct.startsWith('nav.to:') || lowerAct.startsWith('app:nav:')) {
               var screenName = actionStr.indexOf('::') !== -1
                 ? actionStr.split('::').slice(1).join('::').trim()
@@ -2383,7 +2487,7 @@ class DolphinWebEngine {
               }
             }
 
-            // 2b. Universal Nested Namespace Slot Selector (only mutate URL when a nested page viewport exists)
+            // 1b. Universal Nested Namespace Slot Selector (only mutate URL when a nested page viewport exists)
             if (actionStr.indexOf('::') !== -1 && !actionStr.includes('inc') && !actionStr.includes('dec') && !actionStr.includes('reset') && !actionStr.includes('save') && !actionStr.includes('toggle')) {
               var nParts = actionStr.split('::');
               var pName = nParts[0].trim().toLowerCase();
@@ -2406,108 +2510,28 @@ class DolphinWebEngine {
               }
             }
 
-            // 3. Settings Actions
-            if (lowerAct === 'power:toggle' || lowerAct === 'power') {
-              var cur = state.power !== undefined ? state.power : 1;
-              var next = cur ? 0 : 1;
-              state.power = next;
-              state.power_status = next ? 'चालू (ON) ⚡' : 'बन्द (OFF) 🔴';
-              state.alert_msg = next ? '⚡ मास्टर पावर चालू गरियो।' : '🔴 मास्टर पावर बन्द गरियो।';
-              updateDOM();
-            } else if (lowerAct === 'theme:toggle' || lowerAct === 'theme') {
-              var cur = state.theme === 'light' ? 'light' : 'dark';
-              var next = cur === 'dark' ? 'light' : 'dark';
-              state.theme = next;
-              state.theme_label = next === 'light' ? 'उज्यालो (Light) ☀️' : 'गाढा (Dark) 🌙';
-              state.alert_msg = next === 'light' ? '☀️ उज्यालो थिम सक्रिय भयो।' : '🌙 गाढा थिम सक्रिय भयो।';
-              document.documentElement.classList.toggle('dark', next === 'dark');
-              document.body.classList.toggle('dark', next === 'dark');
-              updateDOM();
-            } else if (lowerAct === 'alert:test' || lowerAct === 'app.showtoast') {
-              state.alert_msg = '🔔 नयाँ सूचना: सेटिङ सफलतापूर्वक परीक्षण गरियो (' + new Date().toLocaleTimeString() + ')';
-              updateDOM();
-            } else if (lowerAct === 'data:reset') {
-              state['counter::value'] = 0;
-              state['form::note'] = '';
-              state.alert_msg = '🔄 सम्पूर्ण काउन्टर र नोट डाटा शून्यमा रिसेट गरियो!';
-              updateDOM();
-            }
-
-            // 4. Form Actions
-            if (lowerAct === 'form::save' || lowerAct === 'form:submit') {
-              state.db_status = '✅ सुरक्षित भयो (' + new Date().toLocaleTimeString() + ')';
-              state.alert_msg = '💾 नोट सफलतापूर्वक सेभ गरियो!';
-              updateDOM();
-            }
-
-            // 1c. Native Drawer Toggle Actions (drawer:open / drawer:close / drawer:toggle / aside:toggle)
-            if (lowerAct === 'drawer:toggle' || lowerAct === 'aside:toggle') {
-              state.drawerOpen = !state.drawerOpen;
-              state['drawer'] = state.drawerOpen ? 'open' : 'closed';
-              updateDOM();
-              return;
-            }
-            if (lowerAct === 'drawer:open' || lowerAct === 'aside:open') {
-              state.drawerOpen = true;
-              state['drawer'] = 'open';
-              updateDOM();
-              return;
-            }
-            if (lowerAct === 'drawer:close' || lowerAct === 'aside:close') {
-              state.drawerOpen = false;
-              state['drawer'] = 'closed';
-              updateDOM();
-              return;
-            }
-
-            // 1d. Bulk Selection Actions (bulk:cancel / bulk:delete / bulk:download / bulk:share)
-            if (lowerAct.startsWith('bulk:')) {
-              var resetBulkChrome = function() {
-                document.querySelectorAll('.titan-selected').forEach(function(el) { el.classList.remove('titan-selected'); });
-                document.querySelectorAll('appbar.flipped, tabbar.flipped, .titan-flipcard.flipped, flip-card.flipped').forEach(function(el) { el.classList.remove('flipped'); });
-                state.bulkSelected = [];
-                updateDOM();
-              };
-              if (lowerAct === 'bulk:cancel') {
-                resetBulkChrome();
-                return;
-              }
-              if (lowerAct === 'bulk:delete') {
-                if (!btn.hasAttribute('data-no-confirm') && !confirm('Delete selected item(s)?')) return;
-                postAction(actionStr, triggerTxVal, triggerValues);
-                resetBulkChrome();
-                return;
-              }
-              if (lowerAct === 'bulk:download' || lowerAct === 'bulk:share') {
-                postAction(actionStr, triggerTxVal, triggerValues);
-                resetBulkChrome();
-                return;
-              }
-            }
-
-            // 6. Direct Hardware Bus Actions (supports bus:write:<reg>:<val>, bus:<reg>:<val>, bus:<reg>)
+            // 2. Direct Official 16-Bit Hardware Bus Actions
+            // Supports: bus:analog:<reg>:<0..255>, bus:<reg>:<slot>:<val>, bus:write:<reg>:<val>, bus:<reg>:<val>, bus:<reg>
             if (lowerAct.startsWith('bus:') || !isNaN(Number(actionStr))) {
               var parts = lowerAct.startsWith('bus:') ? actionStr.split(':') : ['bus', actionStr];
-              var isWrite = parts[1] && parts[1].toLowerCase() === 'write';
+              var mode = parts[1] ? parts[1].toLowerCase() : '';
+              var isWrite = (mode === 'write' || mode === 'analog');
               var regStr = isWrite ? (parts[2] || '') : (parts[1] || '');
-              var explicitValStr = isWrite ? parts[3] : parts[2];
+              var slotNum = 0;
+              var explicitValStr;
+              if (!isWrite && parts.length >= 4) {
+                slotNum = parseInt(parts[2], 10) || 0;
+                explicitValStr = parts[3];
+              } else {
+                explicitValStr = isWrite ? parts[3] : parts[2];
+              }
               var reg = (regStr.startsWith('0x') || regStr.startsWith('0X')) ? parseInt(regStr, 16) : parseInt(regStr, 10);
               if (!isNaN(reg)) {
                 var targetVal = explicitValStr !== undefined ? explicitValStr : triggerTxVal;
-                if (reg === 513 || reg === 0x0201) {
-                  var cur = parseInt(state['counter::value'] || state['512'] || 0, 10);
-                  var next = cur + 1;
-                  state['counter::value'] = next;
-                  state['512'] = next;
-                } else if (reg === 514 || reg === 0x0202) {
-                  var cur = parseInt(state['counter::value'] || state['512'] || 0, 10);
-                  var next = Math.max(0, cur - 1);
-                  state['counter::value'] = next;
-                  state['512'] = next;
-                } else if (reg === 515 || reg === 0x0203) {
-                  state['counter::value'] = 0;
-                  state['512'] = 0;
-                } else if (targetVal !== null && targetVal !== undefined && targetVal !== '') {
+                if (dispatchRegister(reg, slotNum, targetVal, actionStr)) {
+                  return;
+                }
+                if (targetVal !== null && targetVal !== undefined && targetVal !== '') {
                   var numTarget = !isNaN(Number(targetVal)) ? Number(targetVal) : targetVal;
                   state[reg] = numTarget;
                   state['bus:' + reg] = numTarget;
@@ -2545,11 +2569,28 @@ class DolphinWebEngine {
           executeSingleAction(fullAction);
         });
 
-        // Forward live search/text input events with action
+        // Forward live input/range slider events directly onto Official 16-Bit Registers (Zero onChange!)
         document.addEventListener('input', function(e) {
           var el = e.target;
           if (!el) return;
-          var act = el.getAttribute('data-action') || el.getAttribute('action');
+          var txAttr = el.getAttribute('data-tx') || el.getAttribute('tx') || '';
+          var act = el.getAttribute('data-action') || el.getAttribute('action') || '';
+          var regStr = txAttr;
+          if (!regStr && act.toLowerCase().startsWith('bus:')) {
+            var p = act.split(':');
+            regStr = (p[1] === 'write' || p[1] === 'analog') ? (p[2] || '') : (p[1] || '');
+          }
+          var regNum = (regStr.startsWith('0x') || regStr.startsWith('0X')) ? parseInt(regStr, 16) : parseInt(regStr, 10);
+          if (!isNaN(regNum) && regNum >= 0x4000 && regNum <= 0x44FF) {
+            var aVal = Math.max(0, Math.min(255, Number(el.value) | 0));
+            var pct = (aVal / 255).toFixed(3);
+            state[regNum] = aVal;
+            state['bus:' + regNum] = aVal;
+            document.documentElement.style.setProperty('--titan-analog-' + regNum, String(aVal));
+            document.documentElement.style.setProperty('--titan-analog-' + regNum + '-pct', pct);
+            notifyStateListeners(String(regNum), aVal);
+            updateDOM();
+          }
           if (act) {
             postAction(act, el.value);
           }

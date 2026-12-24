@@ -69,7 +69,7 @@ assert(!html.includes('tb-text="nav"'), 'Route wrapper must NOT emit tb-text (wo
 assert(html.includes('data-action="bus:write:10:1"'), 'Native tx={route} val="1" must emit bus:write:10:1');
 assert(html.includes('data-tx-val="1"'), 'Native val="1" must map to data-tx-val="1"');
 assert(html.includes('Mains V'), '0x58 Native <gauge> must render on Web');
-assert(html.includes("lowerAct === 'drawer:toggle'"), 'Client runtime must support Native drawer actions');
+assert(html.includes('reg >= 0x0560 && reg <= 0x0563'), 'Client runtime must support Native drawer registers (0x0560-0x0563)');
 
 // 5. Platform target filtering parity on Web: keep target="web"/target="flip", drop target="native"/!web/<nativeonly>
 const targetVNode = TitanJSX.h(

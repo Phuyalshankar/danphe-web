@@ -23,6 +23,18 @@ const TITAN_REGISTERS = Object.freeze({
   SYS_CPU_USAGE: 0x0010,
   SYS_RAM_USED_MB: 0x0011,
   SYS_UPTIME_SEC: 0x0012,
+  REG_DEVICE_INFO: 0x00A0,
+  REG_DEV_DEVICES: 0x00A2,
+  BARCODE_SCANNER: 0x0179,
+  REG_NAV_CTRL: 0x0500,
+  REG_MODAL_CTRL: 0x0520,
+  REG_DRAWER_BASE: 0x0560,
+  REG_TOP_RAIL: 0x0562,
+  REG_LEFT_DRAWER: 0x0563,
+  REG_KEYPAD_DIAL_BUFFER: 1000,
+  REG_KEYPAD_LAST_KEY: 1001,
+  REG_ANALOG_MIN: 0x4000,
+  REG_ANALOG_MAX: 0x44FF,
 
   // ZONE 0B: Starter & Counter Module (0x0200 - 0x021F)
   REG_COUNTER: 0x0200,
@@ -312,7 +324,7 @@ const TITAN_ALIASES = Object.freeze({
 // ── ⚡ DYNAMIC VARIABLE & NAMESPACE REGISTRY ──────────────────────────────────
 const _dynamicRegistry = new Map();
 const _dynamicSlots = new Map();
-let _nextDynamicAddress = 0x4000; // Zone 4: Dynamic User Registers (0x4000 - 0x7FFF)
+let _nextDynamicAddress = 0x8000; // Zone 8: Dynamic User Registers (0x8000 - 0xFFFF; protects 0x4000-0x44FF Analog Bank)
 const _namedFormRegs = new Map(); // formName (lowercase) -> shared baseReg across components
 
 /**
@@ -663,7 +675,7 @@ function exportSchemaJson() {
 function resetDynamicRegistry() {
   _dynamicRegistry.clear();
   _dynamicSlots.clear();
-  _nextDynamicAddress = 0x4000;
+  _nextDynamicAddress = 0x8000;
   _namedFormRegs.clear();
 }
 

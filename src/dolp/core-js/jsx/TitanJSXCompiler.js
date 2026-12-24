@@ -22,6 +22,7 @@ const { globalSymbolTable } = require('../compiler/TitanSymbolTable');
 const GestureEvents = require('../intent/GestureEvents');
 const TitanLogicCompiler = require('../compiler/TitanLogicCompiler');
 const { bindDeclaredDomainFields } = require('./RegisterDomainBinder');
+const { lowerAction } = require('../../../compiler/ActionLowerer');
 
 function decodeHtmlEntities(str) {
     if (typeof str !== 'string' || str.indexOf('&') === -1) return str;
@@ -736,27 +737,6 @@ class TitanJSXCompiler {
             action = `stream:${url}:${target}`;
         } else if (props.act === 'TOGGLE' || props.act === 'FLIP') {
             action = 'TOGGLE';
-        } else if (rawAct.startsWith('bulk:') || rawTarget.startsWith('bulk:') || rawTarget === 'bulk-delete' || rawTarget === 'bulk-clear' || rawTarget === 'bulk-cancel') {
-            const bRaw = rawAct.startsWith('bulk:') ? rawAct : rawTarget;
-            if (bRaw === 'bulk-delete') action = 'bulk:delete';
-            else if (bRaw === 'bulk-clear' || bRaw === 'bulk-cancel' || bRaw === 'bulk:clear') action = 'bulk:cancel';
-            else action = bRaw;
-        } else if (rawAct === 'device:find' || rawAct === 'getdevice') {
-            const target = rxReg > 0 ? rxReg : (txReg > 0 ? txReg : activeCardReg);
-            action = target > 0 ? `device:find:${target}` : 'device:find';
-        } else if (rawAct === 'device:info' || rawAct === 'getdeviceinfo') {
-            const target = rxReg > 0 ? rxReg : (txReg > 0 ? txReg : 0);
-            action = target > 0 ? `device:info:${target}` : 'device:info';
-        } else if (rawAct.startsWith('qr:')) {
-            action = rawAct;
-        } else if (rawAct.startsWith('rail:')) {
-            action = rawAct;
-        } else if (rawAct.startsWith('sheet:')) {
-            action = rawAct;
-        } else if (rawAct.startsWith('modal:')) {
-            action = rawAct;
-        } else if (rawAct.startsWith('toprail:')) {
-            action = rawAct;
         } else if (rawAct.startsWith('vdisk:')) {
             const tail = props.tail ? String(props.tail).trim() : '';
             const scope = props.scope ? String(props.scope).trim().toLowerCase() : 'private';
@@ -794,7 +774,24 @@ class TitanJSXCompiler {
             const picker = (props.picker === true || props.picker === 'true' || props.picker === '1') ? '1' : '0';
             const sync = props.sync ? String(props.sync).trim().toLowerCase() : 'local';
             action = `vdisk:tail:${tail}|scope=${scope}|picker=${picker}|sync=${sync}`;
-        } else {
+        }
+
+        // Compile-time ActionLowerer: lower legacy string actions (rail/sheet/modal/drawer/theme/qr/bulk/device/nav:back/auth:logout)
+        // directly into their already-existing Official 16-Bit Registers.
+        const candidateStr = rawAct || (typeof props.action === 'string' ? props.action.trim() : '') || rawTarget || (typeof props.tx === 'string' ? props.tx.trim() : '');
+        if (!action && candidateStr) {
+            const lowered = lowerAction(candidateStr, { rxReg, txReg, activeCardReg });
+            if (lowered.lowered) {
+                txReg = lowered.reg;
+                slot = lowered.slot;
+                txVal = lowered.val;
+                props.targetReg = lowered.reg;
+                props.targetSlot = lowered.slot;
+                props.targetVal = lowered.val;
+                action = lowered.action;
+            }
+        }
+        if (!action) {
             const resolvedRoute = resolveRouteAction(props, rxReg, this.resolveRouteIndex.bind(this));
             if (resolvedRoute) {
                 if (resolvedRoute.bindReg !== undefined) props.bindReg = resolvedRoute.bindReg;
