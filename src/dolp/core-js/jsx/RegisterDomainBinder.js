@@ -207,7 +207,8 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
             col: 1, collection: 1, target: 2, peer: 2,
             payload: 3, draft: 3, text: 3, message: 3, data: 3,
             send: 4, push: 4, status: 5, clear: 6, count: 7,
-            tag: 8, type: 8, group: 9, room: 9
+            tag: 8, type: 8, group: 9, room: 9,
+            filesend: 10, filepct: 11, filestatus: 12, fileopen: 13
         };
         let nextAppSlot = 48;
         declaredRegisters[varName].reg = 0x03B1;
@@ -217,6 +218,22 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
             const fLow = f.toLowerCase();
             const slot = slotMap[fLow] !== undefined ? slotMap[fLow] : (nextAppSlot <= 255 ? nextAppSlot++ : 255);
             const sym = { reg: 0x03B1, slot };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'rel' || lower === 'rellink') {
+        const slotMap = {
+            parent: 1, toggle: 2, child: 2, badge: 3, label: 3,
+            count: 4, gatereg: 5, gateval: 6, clear: 7
+        };
+        let nextAppSlot = 16;
+        declaredRegisters[varName].reg = 0x03B2;
+        declaredRegisters[varName].slot = 0;
+        globalSymbolTable.register(varName, 0x03B2, 0);
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            const slot = slotMap[fLow] !== undefined ? slotMap[fLow] : (nextAppSlot <= 255 ? nextAppSlot++ : 255);
+            const sym = { reg: 0x03B2, slot };
             declaredRegisters[`${varName}.${f}`] = sym;
             globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
         });

@@ -107,3 +107,8 @@
 - [x] **Phase 6:** Strict CI Guardrails (`test_action_lowerer.js` in `danphe-web` + `test_register_purity_guard.js` in `danphe-native-pro` blocking legacy string parsers & magic numbers)
 - [x] **Phase 7:** Hardware Analog Animation Engine (`0x4100–0x4104` Analog Transform Bank + `0x5001` 60Hz Timer Wave + `0x5101` Counter on Android & Web)
 - [x] **Phase 8:** Optional Universal LED/LCD Display Pack (`0x017C REG_EXT_DISPLAY` — Pure C `core-cpp/display/titan_ext_display.c` + `packs/titan-display/` with `-Pdisplay=false` 0-byte isolation)
+- [x] **Phase 9:** Zero-Copy LAN Fast File Pipe (`REG_P2P_SYNC 0x03B1` slots `10..13` + `0x4200` Analog `0..255` Per-File Progress + IEEE 802.11z TDLS + Exact-Byte Auto-Resume + Offline LAN UDP Mesh `9094`/`9098` with `MulticastLock` + Horizontal `<list flex-row>`)
+- [ ] **Phase 10:** Universal Relational Primitives (Zero App-Specific Kotlin):
+  - **`REG_REL_LINK (0x03B2)`** — Generic Many-to-Many `(parentKey, childKey) -> badge` relation register (`slot 1 = parent`, `slot 2 = toggleChild`, `slot 3 = badge`, `slot 4 = count`, `slot 5 = gateReg`, `slot 6 = gateVal`); works for Group Members (`M`), Attendance (`P`), Shifts (`ON`), Checklists (`✓`), Carts, etc.
+  - **`TARGET_FILTER (0x00E8)` / `action="rel:badge"`** — Generic `<list>` row badge binding & register-driven filtering (reusing existing `RegSymbols.TARGET_FILTER = 0x00E8` + `TitanBus.rxKeySticky`)
+  - Final unified verification (`run_all_tests.js`, `-Prtc=false -Pdisplay=false`, `assembleDebug`) + single clean `commit & push` across `danphe-web` & `danphe-native-pro`

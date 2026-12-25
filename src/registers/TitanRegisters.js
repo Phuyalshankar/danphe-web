@@ -36,6 +36,7 @@ const TITAN_REGISTERS = Object.freeze({
   REG_ANALOG_MIN: 0x4000,
   REG_ANALOG_MAX: 0x44FF,
   REG_EXT_DISPLAY: 0x017C,
+  REG_REL_LINK: 0x03B2,
   REG_VIDEO_OPACITY: 0x4100,
   REG_VIDEO_SCALE: 0x4101,
   REG_VIDEO_ROTATION: 0x4102,
@@ -509,6 +510,8 @@ function defineRegisters(schema, explicitBase = null) {
         baseReg = 0x03B0; // REG_HISTORY (07_LOCAL_STORAGE_AND_WAL.md §6)
       } else if (low === 'p2p' || low === 'p2psync') {
         baseReg = 0x03B1; // REG_P2P_SYNC (07_LOCAL_STORAGE_AND_WAL.md §7)
+      } else if (low === 'rel' || low === 'rellink') {
+        baseReg = 0x03B2; // REG_REL_LINK (Universal Many-to-Many Relation)
       } else if (low === 'extdisplay' || low === 'ipixel' || low === 'led') {
         baseReg = 0x017C; // REG_EXT_DISPLAY (Universal LED Matrix / LCD / Signage)
       } else if (low === 'anim' || low === 'motion') {
