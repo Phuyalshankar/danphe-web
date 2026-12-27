@@ -1701,10 +1701,12 @@ class DolphinWebEngine {
             var hasSlot = !!(routeSlot && routeSlot !== '0');
             var pRxKey = p.getAttribute('data-rx') || p.getAttribute('rx') || '';
             var regStateVal = routeReg ? String(
-              (hasSlot && state[routeReg + ':' + routeSlot] !== undefined) ? state[routeReg + ':' + routeSlot]
-                : (pRxKey && state[pRxKey] !== undefined ? state[pRxKey]
-                  : (!hasSlot && state[routeReg] !== undefined ? state[routeReg]
-                    : (!hasSlot && state['bus:' + routeReg] !== undefined ? state['bus:' + routeReg] : '0')))
+              hasSlot
+                ? (state[routeReg + ':' + routeSlot] !== undefined ? state[routeReg + ':' + routeSlot]
+                  : (pRxKey && state[pRxKey] !== undefined ? state[pRxKey] : '0'))
+                : (state[routeReg] !== undefined ? state[routeReg]
+                  : (pRxKey && state[pRxKey] !== undefined ? state[pRxKey]
+                    : (state['bus:' + routeReg] !== undefined ? state['bus:' + routeReg] : '0')))
             ) : null;
             var checkSingleMatch = function(tok) {
               var cleanTarget = tok.trim().toLowerCase();
