@@ -44,6 +44,20 @@ class DanpheDevHub {
         this.tcpHighway.onDeviceChange = () => {
             this.httpServer.updateStats(this.hotpatchEngine.totalPatchesCount);
         };
+
+        // Persist incoming phone 'TB' CRUD frames (0x2A/0x2C/0x2D) into local TitanDB (/db console)
+        this.tcpHighway.onTitanCrud = async (cmd, col, data) => {
+            if (!col || col === 'siso_strings' || !data) return;
+            try {
+                const store = await this.httpServer._getFlipStore();
+                const docId = data._id || data.id || data.deviceId || null;
+                if (cmd === 0x2D) {
+                    if (docId) await store.remove(col, String(docId));
+                } else {
+                    await store.put(col, data);
+                }
+            } catch (_) {}
+        };
     }
 
     start(callback) {

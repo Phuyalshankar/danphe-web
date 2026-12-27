@@ -824,6 +824,12 @@ class TitanJSXCompiler {
             }
         }
 
+        // Explicit numeric slot="N" override for raw hex tx/rx bindings (e.g. rx="0x0493" slot="1")
+        if (props.slot !== undefined && props.targetReg > 0 && activeCardReg === 0) {
+            const sStr = String(props.slot).trim();
+            const nSlot = parseInt(sStr, 10);
+            if (!isNaN(nSlot) && String(nSlot) === sStr && nSlot >= 0 && nSlot <= 255) props.targetSlot = nSlot;
+        }
         // Card slot & key-name binding (for <card> inbuilt CRUD and <list> templates)
         if (!isCardTag && activeCardReg > 0) {
             if (props.slot !== undefined) {

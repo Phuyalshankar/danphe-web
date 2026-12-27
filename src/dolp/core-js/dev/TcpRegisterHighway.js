@@ -79,7 +79,12 @@ class TcpRegisterHighway {
     }
 
     handleIncomingChunk(socket, meta, chunk) {
-        if (!chunk || chunk.length < 2) return;
+        if (!chunk || chunk.length === 0) return;
+        if (meta._tbPending) {
+            chunk = Buffer.concat([meta._tbPending, chunk]);
+            meta._tbPending = null;
+        }
+        if (chunk.length < 2) return;
         let off = 0;
         while (off < chunk.length) {
             const rem = chunk.length - off;
@@ -152,11 +157,24 @@ class TcpRegisterHighway {
             // 1c. Titan Binary 24-byte Macro / Video / Audio ('TB', 0x5442) -> relay to peers
             if (rem >= 24 && chunk[off] === 0x54 && chunk[off + 1] === 0x42) {
                 const pLen = chunk.readInt32BE(off + 12);
+                if (pLen > 0 && pLen <= 65536 && rem < 24 + pLen) {
+                    meta._tbPending = chunk.slice(off);
+                    return;
+                }
                 const total = (pLen >= 0 && rem >= 24 + pLen) ? (24 + pLen) : rem;
                 const pkt = chunk.slice(off, off + total);
                 for (const [peer] of this.devices) {
                     if (peer !== socket) {
                         try { peer.write(pkt); } catch (_) {}
+                    }
+                }
+                if (this.onTitanCrud && total > 24) {
+                    const tbCmd = pkt[3];
+                    if (tbCmd === 0x2A || tbCmd === 0x2C || tbCmd === 0x2D) {
+                        try {
+                            const parsed = JSON.parse(pkt.slice(24).toString('utf8'));
+                            if (parsed && parsed.col && parsed.data) this.onTitanCrud(tbCmd, String(parsed.col), parsed.data);
+                        } catch (_) {}
                     }
                 }
                 if (this.onSisoData) this.onSisoData({ type: 'TB', chunk: pkt, meta });

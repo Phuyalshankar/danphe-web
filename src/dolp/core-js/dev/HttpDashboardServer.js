@@ -29,6 +29,21 @@ class HttpDashboardServer {
         this.entryFile = options.entryFile || null;
         this.repoRoot = options.repoRoot || null;
         this.jsxHttpServer = new JsxHttpPageServer({ entryFile: this.entryFile });
+        this._flipStorePromise = null;
+    }
+
+    _getFlipStore() {
+        if (!this._flipStorePromise) {
+            const ExternalDB = require('../../../database/ExternalDB');
+            const projDir = this.entryFile ? path.dirname(path.resolve(this.entryFile)) : process.cwd();
+            const type = String(process.env.DANPHE_FLIP_DB_TYPE || 'titan').toLowerCase();
+            const cfg = { type };
+            if (type === 'titan') cfg.filePath = path.join(projDir, 'titan_data.wal');
+            else if (type === 'sqlite') cfg.filePath = process.env.DANPHE_FLIP_DB_FILE || path.join(projDir, 'danphe_flip.sqlite');
+            else cfg.url = process.env.DANPHE_FLIP_DB_URL || process.env.DANPHE_DB_URL || process.env.DANPHE_MONGO_URL || '';
+            this._flipStorePromise = ExternalDB.createDatabase(cfg);
+        }
+        return this._flipStorePromise;
     }
 
     getRepoRoot() {
@@ -176,6 +191,9 @@ class HttpDashboardServer {
                 });
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
                 res.end(html);
+            } else if (urlPath === '/db' || urlPath === '/api/db' || urlPath.startsWith('/api/db/')) {
+                const { handleDbAdminRequest } = require('../../../db/DbAdminHandler');
+                handleDbAdminRequest(req, res, req.url, this);
             } else if (urlPath === '/api/status' || urlPath === '/dolphin/server') {
                 const mainIp = getMainIp();
                 const devices = this.devicesProvider ? this.devicesProvider() : [];
@@ -310,6 +328,7 @@ class HttpDashboardServer {
         this.server.listen(this.port, () => {
             const mainIp = getMainIp();
             console.log(`🌐 [HTTP Dashboard] Live developer dashboard available at http://${mainIp}:${this.port} (or http://localhost:${this.port})`);
+            console.log(`🗄️  [TitanDB Console] Live database admin available at http://${mainIp}:${this.port}/db (or http://localhost:${this.port}/db)`);
             if (callback) callback();
         });
     }

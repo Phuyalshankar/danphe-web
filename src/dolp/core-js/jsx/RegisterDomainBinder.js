@@ -79,10 +79,27 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
             if (fLow === 'ctrl' || fLow === 'cmd') sym = { reg: 0x0490, slot: 0 };
             else if (fLow === 'url') sym = { reg: 0x0491, slot: 0 };
             else if (fLow === 'title') sym = { reg: 0x0491, slot: 1 };
+            else if (fLow === 'fill' || fLow === 'inputfill' || fLow === 'prompt') sym = { reg: 0x0491, slot: 2 };
+            else if (fLow === 'cookies' || fLow === 'cookie' || fLow === 'persist') sym = { reg: 0x0491, slot: 3 };
             else if (fLow === 'state' || fLow === 'status') sym = { reg: 0x0492, slot: 0 };
             else if (fLow === 'progress') sym = { reg: 0x0492, slot: 1 };
             else if (fLow === 'callback' || fLow === 'oauth' || fLow === 'payment') sym = { reg: 0x0492, slot: 2 };
+            else if (fLow === 'dlfolder' || fLow === 'folder' || fLow === 'downloadfolder') sym = { reg: 0x0493, slot: 0 };
+            else if (fLow === 'dlpath' || fLow === 'savedpath' || fLow === 'download') sym = { reg: 0x0493, slot: 1 };
+            else if (fLow === 'dlask' || fLow === 'askfolder') sym = { reg: 0x0493, slot: 2 };
+            else if (fLow === 'dlstate' || fLow === 'downloadstate') sym = { reg: 0x0493, slot: 3 };
             else sym = { reg: 0x0491, slot: 0 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
+    } else if (lower === 'dataio' || lower === 'query') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow === 'search' || fLow === 'q') sym = { reg: 0x0382, slot: 0 };
+            else if (fLow === 'filter' || fLow === 'where') sym = { reg: 0x0404, slot: 0 };
+            else if (fLow === 'sort' || fLow === 'order') sym = { reg: 0x0405, slot: 0 };
+            else sym = { reg: 0x0382, slot: 0 };
             declaredRegisters[`${varName}.${f}`] = sym;
             globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
         });
