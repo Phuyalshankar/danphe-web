@@ -78,5 +78,8 @@ Welcome to the official internal engineering documentation for **Danphe Native**
 18. **[12_RIGHTRAIL_DIALER_AND_GESTURES.md](./12_RIGHTRAIL_DIALER_AND_GESTURES.md)**
     - Generic `'TB' + 0x2A/0x2C/0x2D` collection sync, `TitanListAdapter` non-flip-card visibility fix, `RightRail` real devices, `appLogic/deviceAlias.js`, collapsible `KeypadBottomDrawer` with `gesture:swipe-up`/`swipe-down`, `TitanBundler` scoped `rx` page fix, `DolphinCssRegistry` animation aliases, and open handoff notes
 
-19. **[AUDIT_REPORT.md](./AUDIT_REPORT.md)**
+19. **[13_P2P_FAST_FILE_WEBVIEW_QUERY_AND_OFFLINE.md](./13_P2P_FAST_FILE_WEBVIEW_QUERY_AND_OFFLINE.md)**
+    - Official `0x03B1` P2P file/gallery slots `10..16` (`autoShareCh`, `fileCancel`, `fileAcceptMode`), `0x03B2` `REG_REL_LINK`, `0x0490..0x0493` WebView download/auto-fill/cookies, offline `<list>` query (`0x0382`/`0x0404`/`0x0405`), `db:add:`/`url:`, standalone `slot="N"`, and `danphe-pro dev` `:9090/db` console
+
+20. **[AUDIT_REPORT.md](./AUDIT_REPORT.md)**
     - Historical full audit report (findings & resolutions at time of writing)
