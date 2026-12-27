@@ -676,6 +676,9 @@ class DevServer extends EventEmitter {
             if (!_handled && action && String(action).startsWith('target:')) {
                 this._handleFlipTarget(String(action), values || {});
             }
+            if (!_handled && action) {
+                this._handleP2pAction(String(action), value, values || {}, id, user);
+            }
         });
 
         this.server.on('ack', (id, msg) => {
@@ -755,7 +758,9 @@ class DevServer extends EventEmitter {
             this._flipStorePromise = ExternalDB.createDatabase(cfg)
                 .then(async (store) => {
                     this._flipStore = store;
-                    const cols = String(process.env.DANPHE_FLIP_DB_COLLECTIONS || 'items').split(',').map((s) => s.trim()).filter(Boolean);
+                    const extraP2p = ['p2p_ch1', 'p2p_ch2', 'p2p_ch255', 'sys_history'];
+                    const envCols = String(process.env.DANPHE_FLIP_DB_COLLECTIONS || 'items').split(',').map((s) => s.trim()).filter(Boolean);
+                    const cols = Array.from(new Set([...envCols, ...extraP2p]));
                     for (const c of cols) {
                         try {
                             const docs = await store.find(c);
@@ -773,6 +778,119 @@ class DevServer extends EventEmitter {
                 });
         }
         return this._flipStorePromise;
+    }
+
+    // ⚡ Universal 0x03B1 (P2P Chat/Group), 0x0740 (WebRTC Signalling + Call History) & 0x03B0 (History) Handler
+    async _handleP2pAction(action, value, values, senderId, user) {
+        try {
+            const act = String(action || '').trim();
+            const low = act.toLowerCase();
+            const norm = low.replace(/::/g, '.');
+
+            // 1. Live WebRTC Signalling relay (offer / answer / ice / hangup) over SSE
+            if (low.startsWith('webrtc:')) {
+                this._pushSse(JSON.stringify({
+                    type: 'webrtc',
+                    kind: low.slice(7),
+                    from: (values && values.clientId) || senderId || 'web',
+                    payload: value || (values && values.payload) || null
+                }));
+                return;
+            }
+
+            // 2. Call History auto-log when 0x0740 (1856) Voice (1) or Video (3) call starts
+            if (low === 'tx:1856:1:1' || low === 'tx:1856:1:3' || low === 'bus:1856:1:1' || low === 'bus:1856:1:3') {
+                const isVid = low.endsWith(':3');
+                const store = await this._getFlipStore();
+                const now = new Date();
+                const hh = String(now.getHours()).padStart(2, '0');
+                const mm = String(now.getMinutes()).padStart(2, '0');
+                const peer = String((values && (values['deviceInfo::username'] || values['deviceInfo.username'] || values['call::calleeExt'] || values['call.calleeExt'])) || 'Peer Node');
+                const docId = String(Date.now());
+                await store.put('sys_history', {
+                    _id: docId,
+                    id: docId,
+                    title: peer,
+                    subtitle: `${isVid ? 'HD Video Call' : 'Voice Call'} · ${hh}:${mm}`,
+                    count: '1',
+                    icon: isVid ? 'video_camera_hd' : 'active_call'
+                });
+                const hDocs = await store.find('sys_history');
+                this._flipSeed.sys_history = hDocs;
+                this._pushSse(JSON.stringify({ type: 'patch', key: 'sys_history', value: hDocs }));
+                this._pushSse(JSON.stringify({ type: 'patch', key: 'history.count', value: String(hDocs.length) }));
+                this._pushSse(JSON.stringify({ type: 'patch', key: 'history::count', value: String(hDocs.length) }));
+                return;
+            }
+
+            const isSend = norm === 'p2p.send' || low === 'bus:945:4' || low === 'tx:945:4' || norm.startsWith('bus:write:p2p.send');
+            const isClear = norm === 'p2p.clear' || low === 'bus:945:6' || low === 'tx:945:6' || norm === 'history.clear';
+            if (!isSend && !isClear) return;
+
+            const store = await this._getFlipStore();
+            if (isClear) {
+                const col = norm === 'history.clear' ? 'sys_history' : ('p2p_ch' + (parseInt(value, 10) || 1));
+                const existing = await store.find(col);
+                for (const d of existing) {
+                    const did = d._id || d.id;
+                    if (did) await store.remove(col, String(did));
+                }
+                this._flipSeed[col] = [];
+                this._pushSse(JSON.stringify({ type: 'patch', key: col, value: [] }));
+                if (col === 'sys_history') {
+                    this._pushSse(JSON.stringify({ type: 'patch', key: 'history.count', value: '0' }));
+                    this._pushSse(JSON.stringify({ type: 'patch', key: 'history::count', value: '0' }));
+                }
+                return;
+            }
+
+            const ch = parseInt(value, 10) || 1;
+            const col = 'p2p_ch' + ch;
+            const text = String(
+                (values && (values['p2p::payload'] || values['p2p.payload'] || values['bus:p2p::payload'] || values['bus:p2p.payload'] || values.payload || values.message)) || ''
+            ).trim();
+            if (!text) return;
+
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            const docId = String(Date.now());
+            const sender = (user && (user.name || user.username)) || (senderId === 'web-browser' ? 'Web Console' : String(senderId || 'Peer'));
+            const row = {
+                _id: docId,
+                id: docId,
+                sender: ch === 255 ? 'joined' : sender,
+                message: text,
+                time: `${hh}:${mm}`,
+                status: '✓✓',
+                group: String((values && (values['p2p::group'] || values['p2p.group'] || values.group)) || '')
+            };
+            await store.put(col, row);
+            const docs = await store.find(col);
+            this._flipSeed[col] = docs;
+            this._pushSse(JSON.stringify({ type: 'patch', key: col, value: docs }));
+            if (ch === 255) {
+                this._pushSse(JSON.stringify({ type: 'patch', key: 'group.name', value: text }));
+                this._pushSse(JSON.stringify({ type: 'patch', key: 'group::name', value: text }));
+                this._pushSse(JSON.stringify({ type: 'patch', key: 'group.action', value: 0 }));
+                this._pushSse(JSON.stringify({ type: 'patch', key: 'group::action', value: 0 }));
+            }
+
+            // Relay to connected Android TCP devices as 'TB' 0x2A Titan CRUD packet
+            if (this.server && this.server.devices && this.server.devices.size > 0) {
+                const payloadBuf = Buffer.from(JSON.stringify({ col, data: row }), 'utf8');
+                const frame = Buffer.alloc(24 + payloadBuf.length);
+                frame[0] = 0x54; frame[1] = 0x42; // 'TB'
+                frame.writeUInt16BE(0x2A, 2);     // CMD_CRUD_APPEND
+                frame.writeInt32BE(payloadBuf.length, 12);
+                payloadBuf.copy(frame, 24);
+                for (const dev of this.server.devices.values()) {
+                    try { dev.socket.write(frame); } catch (_) {}
+                }
+            }
+        } catch (e) {
+            console.warn(`⚠️ [P2P Web Action] ${e.message}`);
+        }
     }
 
     // ⚡ Official titan-bus / titan-bus-udp in-wire CRUD commit (0x2A / 0x2C / 0x2D)

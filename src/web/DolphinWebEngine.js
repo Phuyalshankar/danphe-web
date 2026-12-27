@@ -524,6 +524,20 @@ class DolphinWebEngine {
             attrs.push(`tb-on:click="action:${this._escapeHTML(finalAction)}"`);
         }
 
+        if (Array.isArray(props.mov) && props.mov.length > 0) {
+            const movList = props.mov.map(m => {
+                if (!m || !m.src || !m.dest) return null;
+                const d = m.dest;
+                const dKey = (typeof d === 'object') ? (d.fullName || d.name || String(d.reg || '')) : String(d);
+                const dReg = (typeof d === 'object' && d.reg !== undefined) ? d.reg : null;
+                const dSlot = (typeof d === 'object' && d.slot !== undefined) ? d.slot : 0;
+                return { src: String(m.src), key: dKey, reg: dReg, slot: dSlot };
+            }).filter(Boolean);
+            if (movList.length > 0) {
+                attrs.push(`data-mov="${this._escapeHTML(JSON.stringify(movList))}"`);
+            }
+        }
+
         const rawRx = props.rx !== undefined ? props.rx : (props.bus !== undefined ? props.bus : (props['data-rx'] || props['data-bus']));
         const isRouteWrapper = (props.page !== undefined || props['data-page'] !== undefined || props.when !== undefined || props.show !== undefined || props.notPage !== undefined || props.hideOn !== undefined);
         const rxVal = (rawRx && typeof rawRx === 'object')
@@ -1397,6 +1411,9 @@ class DolphinWebEngine {
                 if (typeof val === 'object') return; // 🛡️ GUARD: NEVER dump Object to textContent!
                 if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') {
                   if (document.activeElement !== el) el.value = String(val);
+                } else if (el.tagName === 'IMG') {
+                  var imgS = String(val).trim();
+                  if (imgS) el.src = imgS.startsWith('assets/') ? ('/' + imgS) : imgS;
                 } else {
                   el.textContent = String(val);
                 }
@@ -1429,6 +1446,9 @@ class DolphinWebEngine {
                 if (typeof val === 'object') return; // 🛡️ GUARD: NEVER dump Object to textContent!
                 if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
                   if (document.activeElement !== el) el.value = String(val);
+                } else if (el.tagName === 'IMG') {
+                  var imgS2 = String(val).trim();
+                  if (imgS2) el.src = imgS2.startsWith('assets/') ? ('/' + imgS2) : imgS2;
                 } else {
                   el.textContent = String(val);
                 }
@@ -1460,8 +1480,7 @@ class DolphinWebEngine {
             } else if (Array.isArray(rawData)) {
               items = rawData;
             }
-            if (!items || !Array.isArray(items) || items.length === 0) return;
-
+            if (!items || !Array.isArray(items)) return;
             if (!listEl._titanTemplate) {
               var firstChild = listEl.firstElementChild;
               if (firstChild) {
@@ -1469,6 +1488,14 @@ class DolphinWebEngine {
               }
             }
             if (!listEl._titanTemplate) return;
+            if (items.length === 0) {
+              if (listEl.getAttribute('data-rendered-ids')) {
+                listEl.innerHTML = '';
+                listEl.setAttribute('data-rendered-ids', '');
+                listEl.setAttribute('data-rendered-sig', '[]');
+              }
+              return;
+            }
 
             var newIds = items.map(function(it) { return it._id || it.code || it.id || ''; }).join(',');
             var dataSig = '';
@@ -1489,6 +1516,8 @@ class DolphinWebEngine {
               var docId = String(item._id || item.code || item.id || '');
               clone.setAttribute('data-id', docId);
               clone.setAttribute('data-col', colName);
+              clone._titanRow = item;
+              try { clone.setAttribute('data-row-json', JSON.stringify(item)); } catch(_) {}
 
               var slot1 = item.slot_1 || (isRooms ? ('Room ' + item.roomNumber) : item.name) || item.title || '';
               var slot2 = item.slot_2 || (isRooms ? (item.guest || item.guestName || '— Vacant —') : item.category) || '';
@@ -1539,9 +1568,22 @@ class DolphinWebEngine {
                 if (!field) return;
                 var val = item[field];
                 if (val === undefined) val = item[field.toLowerCase()];
-                if (val !== undefined && val !== null) {
-                  if (kEl.tagName === 'INPUT' || kEl.tagName === 'TEXTAREA') kEl.value = String(val);
-                  else kEl.textContent = String(val);
+                if (val !== undefined && val !== null && String(val).trim() !== '') {
+                  if (kEl.tagName === 'INPUT' || kEl.tagName === 'TEXTAREA') {
+                    kEl.value = String(val);
+                    kEl.style.removeProperty('display');
+                  } else if (kEl.tagName === 'IMG') {
+                    kEl.src = String(val);
+                    kEl.style.removeProperty('display');
+                  } else {
+                    kEl.textContent = String(val);
+                    kEl.style.removeProperty('display');
+                  }
+                } else if (field === 'thumb' || field === 'filePct' || field === 'fileAction' || field === 'relBadge') {
+                  kEl.style.setProperty('display', 'none', 'important');
+                  if (field === 'fileAction' && kEl.parentElement && kEl.parentElement.tagName === 'BUTTON') {
+                    kEl.parentElement.style.setProperty('display', 'none', 'important');
+                  }
                 }
               });
               var mediaUri = String(item.avatar || item.image || item.photo || '');
@@ -2226,8 +2268,43 @@ class DolphinWebEngine {
             }
           }
 
-          var btn = e.target.closest('[data-action]:not(form), [action]:not(form), button[data-tx], a[data-tx], [role="button"][data-tx]');
+          var btn = e.target.closest('[data-action]:not(form), [action]:not(form), [data-mov], button[data-tx], a[data-tx], [role="button"][data-tx]');
           if (!btn) return;
+          var rawMov = btn.getAttribute('data-mov');
+          if (rawMov) {
+            try {
+              var movList = JSON.parse(rawMov);
+              var rowHost = btn.closest('[data-row-json]') || btn;
+              var rowObj = rowHost._titanRow || (rowHost.getAttribute('data-row-json') ? JSON.parse(rowHost.getAttribute('data-row-json')) : null);
+              if (rowObj && Array.isArray(movList)) {
+                movList.forEach(function(m) {
+                  var srcs = String(m.src || '').split('|');
+                  var picked = '';
+                  for (var si = 0; si < srcs.length; si++) {
+                    var sk = srcs[si].trim();
+                    if (sk && rowObj[sk] !== undefined && rowObj[sk] !== null && String(rowObj[sk]).trim() !== '') {
+                      picked = String(rowObj[sk]);
+                      break;
+                    }
+                  }
+                  if (picked !== '') {
+                    if (m.key) {
+                      state[m.key] = picked;
+                      state['bus:' + m.key] = picked;
+                      notifyStateListeners(m.key, picked);
+                    }
+                    if (m.reg !== null && m.reg !== undefined) {
+                      var rSlot = m.slot || 0;
+                      state[m.reg + ':' + rSlot] = picked;
+                      if (rSlot === 0) { state[m.reg] = picked; state['bus:' + m.reg] = picked; }
+                      postAction('tx:' + m.reg + ':' + rSlot, picked);
+                    }
+                  }
+                });
+                updateDOM();
+              }
+            } catch(_) {}
+          }
           var dualMeta = btn.getAttribute('data-tx-meta');
           if (dualMeta) {
             dualMeta.split(';').forEach(function(pair) {
@@ -2268,9 +2345,9 @@ class DolphinWebEngine {
             var actionStr = String(action).trim();
             var lowerAct = actionStr.toLowerCase();
 
-            // Semicolon separated composite actions
-            if (actionStr.includes(';')) {
-              var subs = actionStr.split(';').map(function(s) { return s.trim(); }).filter(Boolean);
+            // Semicolon or pipe separated composite actions (e.g. tx:1856:1:1|tx:1856:8:1)
+            if (actionStr.includes(';') || actionStr.includes('|')) {
+              var subs = actionStr.split(/[;|]/).map(function(s) { return s.trim(); }).filter(Boolean);
               subs.forEach(function(sub) { executeSingleAction(sub); });
               return;
             }
@@ -2471,6 +2548,26 @@ class DolphinWebEngine {
                 }
               }
 
+              // 0x0740 (1856) Universal Media Engine (Live Web Audio / Video Call via WebRTC)
+              if (reg === 0x0740) {
+                if (window.__danpheWebRtc) {
+                  if (slot === 1) {
+                    if (numVal === 1) window.__danpheWebRtc.startCall(false);
+                    else if (numVal === 3) window.__danpheWebRtc.startCall(true);
+                    else if (numVal === 2) window.__danpheWebRtc.endCall();
+                  } else if (slot === 4) {
+                    window.__danpheWebRtc.toggleMute();
+                  }
+                }
+                var mVals = Object.assign({}, triggerValues || {});
+                var uName = state['deviceInfo::username'] || state['deviceInfo.username'] || '';
+                var cExt = state['call::calleeExt'] || state['call.calleeExt'] || '';
+                if (uName) { mVals['deviceInfo::username'] = uName; mVals['deviceInfo.username'] = uName; }
+                if (cExt) { mVals['call::calleeExt'] = cExt; mVals['call.calleeExt'] = cExt; }
+                postAction(rawActionStr, numVal, mVals);
+                return true;
+              }
+
               // 0x4000 - 0x44FF Titan-Bus Analog Byte Channels (UINT8 0..255 clamped)
               if (reg >= 0x4000 && reg <= 0x44FF) {
                 var aVal = isNaN(Number(numVal)) ? 0 : Math.max(0, Math.min(255, Number(numVal) | 0));
@@ -2540,9 +2637,9 @@ class DolphinWebEngine {
             }
 
             // 2. Direct Official 16-Bit Hardware Bus Actions
-            // Supports: bus:analog:<reg>:<0..255>, bus:<reg>:<slot>:<val>, bus:write:<reg>:<val>, bus:<reg>:<val>, bus:<reg>
-            if (lowerAct.startsWith('bus:') || !isNaN(Number(actionStr))) {
-              var parts = lowerAct.startsWith('bus:') ? actionStr.split(':') : ['bus', actionStr];
+            // Supports: bus:analog:<reg>:<0..255>, bus:<reg>:<slot>:<val>, tx:<reg>:<slot>:<val>, bus:write:<reg>:<val>, bus:<reg>:<val>, bus:<reg>
+            if (lowerAct.startsWith('bus:') || lowerAct.startsWith('tx:') || !isNaN(Number(actionStr))) {
+              var parts = (lowerAct.startsWith('bus:') || lowerAct.startsWith('tx:')) ? actionStr.split(':') : ['bus', actionStr];
               var mode = parts[1] ? parts[1].toLowerCase() : '';
               var isWrite = (mode === 'write' || mode === 'analog');
               var regStr = isWrite ? (parts[2] || '') : (parts[1] || '');
@@ -2592,6 +2689,33 @@ class DolphinWebEngine {
             }
 
             // Universal Action Forwarder to Backend Server (app.logic.js)
+            var normAct = lowerAct.replace(/::/g, '.');
+            if (normAct === 'media.mute' && window.__danpheWebRtc) {
+              window.__danpheWebRtc.toggleMute();
+              return;
+            }
+            if (normAct === 'media.ctrl' && String(triggerTxVal) === '2' && window.__danpheWebRtc) {
+              window.__danpheWebRtc.endCall();
+            }
+            if (normAct === 'p2p.send' || lowerAct === 'bus:945:4' || lowerAct === 'tx:945:4') {
+              var sendVals = Object.assign({}, triggerValues || {});
+              var liveText = sendVals['p2p::payload'] || sendVals['p2p.payload'] || state['p2p::payload'] || state['p2p.payload'] || '';
+              if (!liveText) {
+                var activePage = btn.closest('[data-page], [page]') || document;
+                var inpEl = activePage.querySelector('input[data-tx="p2p::payload"], input[tx="p2p::payload"], input[data-tx="p2p.payload"], input[tx="p2p.payload"]');
+                if (inpEl && inpEl.value) liveText = inpEl.value;
+              }
+              if (liveText) {
+                sendVals['p2p::payload'] = liveText;
+                sendVals['p2p.payload'] = liveText;
+                sendVals['p2p::group'] = state['p2p::group'] || state['p2p.group'] || state['group::name'] || state['group.name'] || '';
+                state['p2p::payload'] = '';
+                state['p2p.payload'] = '';
+                document.querySelectorAll('input[data-tx="p2p::payload"], input[tx="p2p::payload"], input[data-tx="p2p.payload"], input[tx="p2p.payload"]').forEach(function(inp) { inp.value = ''; });
+              }
+              postAction(actionStr, triggerTxVal, sendVals);
+              return;
+            }
             postAction(actionStr, triggerTxVal, triggerValues);
           }
 
@@ -2604,6 +2728,10 @@ class DolphinWebEngine {
           if (!el) return;
           var txAttr = el.getAttribute('data-tx') || el.getAttribute('tx') || '';
           var act = el.getAttribute('data-action') || el.getAttribute('action') || '';
+          if (txAttr) {
+            state[txAttr] = el.value;
+            state['bus:' + txAttr] = el.value;
+          }
           var regStr = txAttr;
           if (!regStr && act.toLowerCase().startsWith('bus:')) {
             var p = act.split(':');
@@ -2624,6 +2752,92 @@ class DolphinWebEngine {
             postAction(act, el.value);
           }
         });
+
+        // 📡 Universal 0x0740 WebRTC Audio/Video Engine (Browser Mic/Camera + SSE Signalling)
+        window.__danpheWebRtc = (function() {
+          var clientId = 'web_' + Math.random().toString(36).slice(2, 8);
+          var pc = null, localStream = null, muted = false;
+          function attachStream(selector, stream, isMuted) {
+            document.querySelectorAll(selector).forEach(function(v) {
+              if (v.tagName !== 'VIDEO' && v.tagName !== 'AUDIO') return;
+              v.srcObject = stream;
+              v.autoplay = true;
+              v.playsInline = true;
+              if (isMuted) v.muted = true;
+              try { v.play().catch(function() {}); } catch(_) {}
+            });
+          }
+          function ensurePc() {
+            if (pc) return pc;
+            if (typeof RTCPeerConnection === 'undefined') return null;
+            pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+            pc.onicecandidate = function(ev) {
+              if (ev.candidate) postAction('webrtc:ice', ev.candidate, { clientId: clientId });
+            };
+            pc.ontrack = function(ev) {
+              if (ev.streams && ev.streams[0]) {
+                attachStream('video[data-rx="videoOut.surface"], video[rx="videoOut.surface"], video[data-rx="1858"]', ev.streams[0], false);
+              }
+            };
+            return pc;
+          }
+          function startCall(withVideo) {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+            navigator.mediaDevices.getUserMedia({ audio: true, video: !!withVideo }).then(function(stream) {
+              localStream = stream;
+              muted = false;
+              if (withVideo) attachStream('video[data-rx="videoIn.surface"], video[rx="videoIn.surface"], video[data-rx="1857"]', stream, true);
+              var conn = ensurePc();
+              if (!conn) return;
+              stream.getTracks().forEach(function(t) { conn.addTrack(t, stream); });
+              return conn.createOffer().then(function(offer) {
+                return conn.setLocalDescription(offer).then(function() {
+                  postAction('webrtc:offer', { sdp: offer, withVideo: !!withVideo }, { clientId: clientId });
+                });
+              });
+            }).catch(function(err) {
+              console.warn('[Danphe WebRTC] Media permission/device unavailable:', err && err.message);
+            });
+          }
+          function handleSignal(msg) {
+            if (!msg || msg.from === clientId) return;
+            if (msg.kind === 'hangup') { endCall(true); return; }
+            if (msg.kind === 'offer' && msg.payload && msg.payload.sdp) {
+              var withVideo = !!msg.payload.withVideo;
+              var conn = ensurePc();
+              if (!conn) return;
+              var mediaP = (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+                ? navigator.mediaDevices.getUserMedia({ audio: true, video: withVideo }).catch(function() { return null; })
+                : Promise.resolve(null);
+              mediaP.then(function(stream) {
+                if (stream) {
+                  localStream = stream;
+                  if (withVideo) attachStream('video[data-rx="videoIn.surface"], video[rx="videoIn.surface"], video[data-rx="1857"]', stream, true);
+                  stream.getTracks().forEach(function(t) { conn.addTrack(t, stream); });
+                }
+                return conn.setRemoteDescription(new RTCSessionDescription(msg.payload.sdp));
+              }).then(function() { return conn.createAnswer(); }).then(function(ans) {
+                return conn.setLocalDescription(ans).then(function() {
+                  postAction('webrtc:answer', { sdp: ans }, { clientId: clientId });
+                });
+              }).catch(function() {});
+            } else if (msg.kind === 'answer' && pc && msg.payload && msg.payload.sdp) {
+              pc.setRemoteDescription(new RTCSessionDescription(msg.payload.sdp)).catch(function() {});
+            } else if (msg.kind === 'ice' && pc && msg.payload) {
+              pc.addIceCandidate(new RTCIceCandidate(msg.payload)).catch(function() {});
+            }
+          }
+          function toggleMute() {
+            muted = !muted;
+            if (localStream) localStream.getAudioTracks().forEach(function(t) { t.enabled = !muted; });
+          }
+          function endCall(silent) {
+            if (localStream) { localStream.getTracks().forEach(function(t) { t.stop(); }); localStream = null; }
+            if (pc) { try { pc.close(); } catch(_) {} pc = null; }
+            if (!silent) postAction('webrtc:hangup', 1, { clientId: clientId });
+          }
+          return { startCall: startCall, handleSignal: handleSignal, toggleMute: toggleMute, endCall: endCall };
+        })();
 
         // ⚡ Live SSE Reactive Subscriber (Real-Time Zero-Reload Register & State Updates)
         if (sseEndpoint && typeof EventSource !== 'undefined') {
@@ -2682,6 +2896,8 @@ class DolphinWebEngine {
                   updateDOM();
                   notifyStateListeners(key, val);
                   if (window.__danpheUpdatePanelWidget) window.__danpheUpdatePanelWidget(key, val);
+                } else if (msg.type === 'webrtc' && window.__danpheWebRtc) {
+                  window.__danpheWebRtc.handleSignal(msg);
                 } else if (msg.type === 'slot_stream') {
                   var reg = msg.reg;
                   var items = msg.items || msg.value;
