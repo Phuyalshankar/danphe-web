@@ -866,18 +866,48 @@ class TitanJSXCompiler {
             action = action ? `${action}|${extraTx}` : extraTx;
         }
         // Official MOV / slot-modulation directive:
-        //   mov="ext|alias|name->call.calleeExt"  OR  mov={{ src: 'ext|name', dest: call.calleeExt }}
+        //   mov="ext|alias|name->call.calleeExt"  OR  mov={{ src: 'ext|name', dest: call.calleeExt }}  OR  mov={[{ src: '...', dest: ... }]}
         if (props.mov !== undefined && props.mov !== null) {
-            const entries = Array.isArray(props.mov) ? props.mov : [props.mov];
+            const entries = [];
+            if (Array.isArray(props.mov)) {
+                for (let mi = 0; mi < props.mov.length; mi++) entries.push(props.mov[mi]);
+            } else if (typeof props.mov === 'string' && !props.mov.includes('->') && props.mov.includes('src') && props.mov.includes('dest')) {
+                // Static TitanHtmlParser stringified JSX array/object: extract { src: '...', dest: ... } without regex/JSON
+                const ms = props.mov;
+                let pos = 0;
+                while (pos < ms.length) {
+                    const ob = ms.indexOf('{', pos);
+                    if (ob === -1) break;
+                    const cb = ms.indexOf('}', ob + 1);
+                    if (cb === -1) break;
+                    const chunk = ms.slice(ob + 1, cb);
+                    const sIdx = chunk.indexOf('src');
+                    const dIdx = chunk.indexOf('dest');
+                    if (sIdx !== -1 && dIdx !== -1) {
+                        const sCol = chunk.indexOf(':', sIdx);
+                        const dCol = chunk.indexOf(':', dIdx);
+                        if (sCol !== -1 && dCol !== -1) {
+                            const sEnd = sCol < dIdx ? chunk.indexOf(',', sCol) : chunk.length;
+                            const dEnd = dCol < sIdx ? chunk.indexOf(',', dCol) : chunk.length;
+                            const sVal = stripQuotes(chunk.slice(sCol + 1, sEnd === -1 ? chunk.length : sEnd).trim());
+                            const dVal = stripQuotes(chunk.slice(dCol + 1, dEnd === -1 ? chunk.length : dEnd).trim());
+                            if (sVal && dVal) entries.push({ src: sVal, dest: dVal });
+                        }
+                    }
+                    pos = cb + 1;
+                }
+            } else {
+                entries.push(props.mov);
+            }
             for (const entry of entries) {
                 let srcCsv = '';
                 let destRaw = null;
                 if (typeof entry === 'string' && entry.includes('->')) {
                     const arrow = entry.indexOf('->');
-                    srcCsv = entry.slice(0, arrow).split(/[|,]/).map(s => s.trim()).filter(Boolean).join(',');
+                    srcCsv = entry.slice(0, arrow).split('|').join(',').split(',').map(s => s.trim()).filter(Boolean).join(',');
                     destRaw = entry.slice(arrow + 2).trim();
                 } else if (entry && typeof entry === 'object' && entry.src && entry.dest !== undefined) {
-                    srcCsv = String(entry.src).split(/[|,]/).map(s => s.trim()).filter(Boolean).join(',');
+                    srcCsv = String(entry.src).split('|').join(',').split(',').map(s => s.trim()).filter(Boolean).join(',');
                     destRaw = entry.dest;
                 }
                 if (srcCsv && destRaw !== null) {
