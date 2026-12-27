@@ -2317,6 +2317,11 @@ class DolphinWebEngine {
                     state[m.key] = finalVal;
                     state['bus:' + m.key] = finalVal;
                     notifyStateListeners(m.key, finalVal);
+                    if ((m.key === 'deviceInfo::id' || m.key === 'deviceInfo.id') && window.__danpheSelfNodeId) {
+                      var isSelfNode = String(finalVal) === String(window.__danpheSelfNodeId) ? 1 : 0;
+                      state['role::isSelf'] = isSelfNode;
+                      state['bus:role::isSelf'] = isSelfNode;
+                    }
                   }
                   if (m.reg !== null && m.reg !== undefined && picked !== '') {
                     var rSlot = m.slot || 0;
@@ -2880,6 +2885,7 @@ class DolphinWebEngine {
                   window.__danpheWebRtc.handleSignal(msg);
                 } else if (msg.type === 'patch' && msg.key) {
                   if (msg.key === 'web_node_self' && msg.value && msg.value._id) {
+                    window.__danpheSelfNodeId = String(msg.value._id);
                     var curList = Array.isArray(state.device_info) ? state.device_info.slice() : [];
                     var idx = curList.findIndex(function(d) { return String(d._id || d.deviceId) === String(msg.value._id); });
                     if (idx >= 0) curList[idx] = msg.value;
