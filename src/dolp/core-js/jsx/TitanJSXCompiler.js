@@ -581,9 +581,19 @@ class TitanJSXCompiler {
         const props = node.props || {};
         // `class` is valid HTML and `className` is the JSX spelling. Both must reach
         // the register banks; accepting only one silently drops every style.
-        let classForEncode = node.className ||
+        // Strip `| ... |` Web-only inline CSS pipe segments (Zero-Regex char scan)
+        let rawClassStr = node.className ||
             (typeof props.className === 'string' ? props.className : '') ||
             (typeof props.class === 'string' ? props.class : '');
+        if (rawClassStr.indexOf('|') !== -1) {
+            let cleaned = '', inWebPipe = false;
+            for (let pi = 0; pi < rawClassStr.length; pi++) {
+                if (rawClassStr[pi] === '|') { inWebPipe = !inWebPipe; cleaned += ' '; }
+                else if (!inWebPipe) cleaned += rawClassStr[pi];
+            }
+            rawClassStr = cleaned;
+        }
+        let classForEncode = rawClassStr;
         const classTokens = classForEncode ? classForEncode.split(' ').filter(Boolean) : [];
         const extraTokens = [];
         if (classTokens.includes('badge')) {
