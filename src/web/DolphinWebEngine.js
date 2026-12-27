@@ -524,6 +524,10 @@ class DolphinWebEngine {
             attrs.push(`tb-on:click="action:${this._escapeHTML(finalAction)}"`);
         }
 
+        if (props['data-web-bridge'] || props.webBridge) {
+            attrs.push(`data-web-bridge="${this._escapeHTML(String(props['data-web-bridge'] || props.webBridge))}"`);
+        }
+
         if (Array.isArray(props.mov) && props.mov.length > 0) {
             const movList = props.mov.map(m => {
                 if (!m || !m.src || !m.dest) return null;
@@ -1201,7 +1205,14 @@ class DolphinWebEngine {
             updateDOM();
             if (actionEndpoint) {
               try {
-                fetch(actionEndpoint, {
+                if (window.__danpheBridgeBase) {
+            fetch(window.__danpheBridgeBase + '/action', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            }).catch(function() {});
+          }
+          fetch(actionEndpoint, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ action: 'bus:write:' + r + ':' + v, value: v })
@@ -2837,6 +2848,42 @@ class DolphinWebEngine {
             if (!silent) postAction('webrtc:hangup', 1, { clientId: clientId });
           }
           return { startCall: startCall, handleSignal: handleSignal, toggleMute: toggleMute, endCall: endCall };
+        })();
+
+        // 🔌 Optional Standalone Web Bridge SSE (e.g. data-web-bridge="http://localhost:9095")
+        (function() {
+          var bridgeHost = document.querySelector('[data-web-bridge]');
+          if (!bridgeHost || typeof EventSource === 'undefined') return;
+          var rawBridge = bridgeHost.getAttribute('data-web-bridge') || '';
+          if (!rawBridge) return;
+          var bridgeUrl = rawBridge.replace('{host}', window.location.hostname);
+          window.__danpheBridgeBase = bridgeUrl;
+          try {
+            var bsse = new EventSource(bridgeUrl + '/events');
+            bsse.onmessage = function(ev) {
+              try {
+                var msg = JSON.parse(ev.data);
+                if (msg.type === 'webrtc' && window.__danpheWebRtc) {
+                  window.__danpheWebRtc.handleSignal(msg);
+                } else if (msg.type === 'patch' && msg.key) {
+                  if (msg.key === 'web_node_self' && msg.value && msg.value._id) {
+                    var curList = Array.isArray(state.device_info) ? state.device_info.slice() : [];
+                    var idx = curList.findIndex(function(d) { return String(d._id || d.deviceId) === String(msg.value._id); });
+                    if (idx >= 0) curList[idx] = msg.value;
+                    else curList.unshift(msg.value);
+                    state.device_info = curList;
+                    state['bus:device_info'] = curList;
+                    updateDOM();
+                    return;
+                  }
+                  state[msg.key] = msg.value;
+                  state['bus:' + msg.key] = msg.value;
+                  updateDOM();
+                  notifyStateListeners(msg.key, msg.value);
+                }
+              } catch(_) {}
+            };
+          } catch(_) {}
         })();
 
         // ⚡ Live SSE Reactive Subscriber (Real-Time Zero-Reload Register & State Updates)
