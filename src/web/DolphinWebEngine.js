@@ -2917,6 +2917,29 @@ class DolphinWebEngine {
               state['conn::status'] = 'RECONNECTING';
               updateDOM();
             };
+            var _sseRafPending = false;
+            function scheduleSseDomUpdate() {
+              if (_sseRafPending) return;
+              _sseRafPending = true;
+              var flush = function() { _sseRafPending = false; updateDOM(); };
+              if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flush);
+              else setTimeout(flush, 32);
+            }
+            var _boundRegCache = null;
+            function isRegBoundInDom(reg) {
+              if (!_boundRegCache) {
+                _boundRegCache = {};
+                document.querySelectorAll('[data-rx],[rx],[data-bus],[tb-text],[data-panel-op]').forEach(function(el) {
+                  var k = el.getAttribute('data-rx') || el.getAttribute('rx') || el.getAttribute('data-bus') || el.getAttribute('tb-text') || '';
+                  if (k) {
+                    _boundRegCache[k.toLowerCase()] = true;
+                    var n = (k.startsWith('0x') || k.startsWith('0X')) ? parseInt(k, 16) : parseInt(k, 10);
+                    if (!isNaN(n)) _boundRegCache[String(n)] = true;
+                  }
+                });
+              }
+              return !!(_boundRegCache[String(reg)] || (typeof reg === 'number' && _boundRegCache['0x' + reg.toString(16).toLowerCase()]));
+            }
             sse.onmessage = function(ev) {
               try {
                 var msg = JSON.parse(ev.data);
@@ -2934,9 +2957,11 @@ class DolphinWebEngine {
                     state['0x' + reg.toString(16).toLowerCase()] = val;
                     state['bus:0x' + reg.toString(16).toLowerCase()] = val;
                   }
-                  updateDOM();
-                  notifyStateListeners(reg, val);
-                  if (window.__danpheUpdatePanelWidget) window.__danpheUpdatePanelWidget(reg, val);
+                  if (isRegBoundInDom(reg)) {
+                    scheduleSseDomUpdate();
+                    notifyStateListeners(reg, val);
+                    if (window.__danpheUpdatePanelWidget) window.__danpheUpdatePanelWidget(reg, val);
+                  }
                 } else if (msg.type === 'patch') {
                   var key = msg.key;
                   var val = msg.value;
@@ -2959,7 +2984,7 @@ class DolphinWebEngine {
                       }
                     }
                   }
-                  updateDOM();
+                  scheduleSseDomUpdate();
                   notifyStateListeners(key, val);
                   if (window.__danpheUpdatePanelWidget) window.__danpheUpdatePanelWidget(key, val);
                 } else if (msg.type === 'webrtc' && window.__danpheWebRtc) {
@@ -2969,7 +2994,7 @@ class DolphinWebEngine {
                   var items = msg.items || msg.value;
                   state[reg] = items;
                   state['bus:' + reg] = items;
-                  updateDOM();
+                  scheduleSseDomUpdate();
                   notifyStateListeners(reg, items);
                 }
               } catch(e) {}
