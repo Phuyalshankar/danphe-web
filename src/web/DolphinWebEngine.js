@@ -2292,13 +2292,14 @@ class DolphinWebEngine {
             }
           }
 
-          var btn = e.target.closest('[data-action]:not(form), [action]:not(form), [data-mov], button[data-tx], a[data-tx], [role="button"][data-tx]');
+          var btn = e.target.closest('[data-action]:not(form):not([data-action^="key:"]), [action]:not(form):not([action^="key:"]), [data-mov], button[data-tx], a[data-tx], [role="button"][data-tx]');
           if (!btn) return;
-          var rawMov = btn.getAttribute('data-mov');
+          var movEl = btn.hasAttribute('data-mov') ? btn : btn.closest('[data-mov]');
+          var rawMov = movEl ? movEl.getAttribute('data-mov') : null;
           if (rawMov) {
             try {
               var movList = JSON.parse(rawMov);
-              var rowHost = btn.closest('[data-row-json]') || btn;
+              var rowHost = movEl.closest('[data-row-json]') || movEl;
               var rowObj = rowHost._titanRow || (rowHost.getAttribute('data-row-json') ? JSON.parse(rowHost.getAttribute('data-row-json')) : null);
               if (rowObj && Array.isArray(movList)) {
                 movList.forEach(function(m) {
@@ -2311,18 +2312,17 @@ class DolphinWebEngine {
                       break;
                     }
                   }
-                  if (picked !== '') {
-                    if (m.key) {
-                      state[m.key] = picked;
-                      state['bus:' + m.key] = picked;
-                      notifyStateListeners(m.key, picked);
-                    }
-                    if (m.reg !== null && m.reg !== undefined) {
-                      var rSlot = m.slot || 0;
-                      state[m.reg + ':' + rSlot] = picked;
-                      if (rSlot === 0) { state[m.reg] = picked; state['bus:' + m.reg] = picked; }
-                      postAction('tx:' + m.reg + ':' + rSlot, picked);
-                    }
+                  var finalVal = picked !== '' ? picked : (String(m.key || '').toLowerCase().includes('img') ? '/assets/default_profile.jpg' : '--');
+                  if (m.key) {
+                    state[m.key] = finalVal;
+                    state['bus:' + m.key] = finalVal;
+                    notifyStateListeners(m.key, finalVal);
+                  }
+                  if (m.reg !== null && m.reg !== undefined && picked !== '') {
+                    var rSlot = m.slot || 0;
+                    state[m.reg + ':' + rSlot] = picked;
+                    if (rSlot === 0) { state[m.reg] = picked; state['bus:' + m.reg] = picked; }
+                    postAction('tx:' + m.reg + ':' + rSlot, picked);
                   }
                 });
                 updateDOM();
