@@ -165,9 +165,15 @@ class DolphinWebEngine {
             return '';
         }
 
-        // 🛡️ PIPE UNWRAP: Unwrap | ... | for Web so web-only classes are fully active!
-        if (props.className && typeof props.className === 'string') {
-            props.className = props.className.replace(/\|/g, ' ').replace(/\s+/g, ' ').trim();
+        // 🛡️ PIPE UNWRAP: Unwrap | ... | for Web so web-only classes cleanly override mobile classes!
+        if (props.className && typeof props.className === 'string' && props.className.includes('|')) {
+            const pipeMatches = props.className.match(/\|([\s\S]*?)\|/g) || [];
+            const webOverrides = pipeMatches.map(s => s.slice(1, -1)).join(' ');
+            let baseClasses = props.className.replace(/\|[\s\S]*?\|/g, ' ');
+            if (/\bflex-row\b/.test(webOverrides)) baseClasses = baseClasses.replace(/\bflex-col\b/g, ' ');
+            if (/\bflex-col\b/.test(webOverrides)) baseClasses = baseClasses.replace(/\bflex-row\b/g, ' ');
+            if (/\bw-auto\b/.test(webOverrides)) baseClasses = baseClasses.replace(/\bw-full\b/g, ' ');
+            props.className = (baseClasses + ' ' + webOverrides).replace(/\s+/g, ' ').trim();
         }
 
         const children = props.children || vnode.children || vnode.text || [];
