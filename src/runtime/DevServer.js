@@ -761,6 +761,40 @@ class DevServer extends EventEmitter {
                     const extraP2p = ['p2p_ch1', 'p2p_ch2', 'p2p_ch255', 'sys_history'];
                     const envCols = String(process.env.DANPHE_FLIP_DB_COLLECTIONS || 'items').split(',').map((s) => s.trim()).filter(Boolean);
                     const cols = Array.from(new Set([...envCols, ...extraP2p]));
+                    // 🌐 Auto-register Web Console node in device_info & seed own profile state
+                    if (cols.includes('device_info')) {
+                        try {
+                            const existingDevs = await store.find('device_info');
+                            const curWeb = existingDevs.find(d => String(d._id || d.deviceId) === 'web-console') || {};
+                            const lanIp = this._getLocalIP();
+                            const webNode = {
+                                _id: 'web-console',
+                                deviceId: 'web-console',
+                                username: curWeb.username || 'Danphe Web Console',
+                                phone: curWeb.phone || '100',
+                                model: curWeb.model || 'Desktop Web Browser',
+                                ip: lanIp,
+                                ispIp: curWeb.ispIp || lanIp,
+                                location: curWeb.location || 'Localhost / LAN',
+                                status: 'ONLINE',
+                                avatar: curWeb.avatar || '/assets/default_profile.jpg'
+                            };
+                            await store.put('device_info', webNode);
+                            this._webNode = webNode;
+                            Object.assign(this._flipSeed, {
+                                'deviceInfo::id': webNode.deviceId,
+                                'deviceInfo::username': webNode.username,
+                                'deviceInfo::phone': webNode.phone,
+                                'deviceInfo::model': webNode.model,
+                                'deviceInfo::ip': webNode.ip,
+                                'deviceInfo::ispIp': webNode.ispIp,
+                                'deviceInfo::location': webNode.location,
+                                'deviceInfo::status': webNode.status,
+                                'profileView::img': webNode.avatar,
+                                'role::isSelf': 1
+                            });
+                        } catch (_) {}
+                    }
                     for (const c of cols) {
                         try {
                             const docs = await store.find(c);
@@ -823,6 +857,38 @@ class DevServer extends EventEmitter {
                 return;
             }
 
+            // 2b. Save Web Console Profile (`profSync::save`) into device_info & broadcast
+            if (norm === 'profsync.save' || norm.startsWith('bus:write:profsync.save')) {
+                const store = await this._getFlipStore();
+                const existingDevs = await store.find('device_info');
+                const curWeb = existingDevs.find(d => String(d._id || d.deviceId) === 'web-console') || this._webNode || {};
+                const nextName = String((values && (values['deviceInfo::username'] || values['deviceInfo.username'])) || curWeb.username || 'Danphe Web Console').trim();
+                const nextPhone = String((values && (values['deviceInfo::phone'] || values['deviceInfo.phone'])) || curWeb.phone || '100').trim();
+                const updated = {
+                    ...curWeb,
+                    _id: 'web-console',
+                    deviceId: 'web-console',
+                    username: nextName,
+                    phone: nextPhone,
+                    model: curWeb.model || 'Desktop Web Browser',
+                    ip: this._getLocalIP(),
+                    ispIp: curWeb.ispIp || this._getLocalIP(),
+                    location: curWeb.location || 'Localhost / LAN',
+                    status: 'ONLINE',
+                    avatar: curWeb.avatar || '/assets/default_profile.jpg'
+                };
+                await store.put('device_info', updated);
+                this._webNode = updated;
+                const dDocs = await store.find('device_info');
+                this._flipSeed.device_info = dDocs;
+                this._flipSeed['deviceInfo::username'] = updated.username;
+                this._flipSeed['deviceInfo::phone'] = updated.phone;
+                this._pushSse(JSON.stringify({ type: 'patch', key: 'device_info', value: dDocs }));
+                this._pushSse(JSON.stringify({ type: 'patch', key: 'deviceInfo::username', value: updated.username }));
+                this._pushSse(JSON.stringify({ type: 'patch', key: 'deviceInfo::phone', value: updated.phone }));
+                return;
+            }
+
             const isSend = norm === 'p2p.send' || low === 'bus:945:4' || low === 'tx:945:4' || norm.startsWith('bus:write:p2p.send');
             const isClear = norm === 'p2p.clear' || low === 'bus:945:6' || low === 'tx:945:6' || norm === 'history.clear';
             if (!isSend && !isClear) return;
@@ -855,7 +921,7 @@ class DevServer extends EventEmitter {
             const hh = String(now.getHours()).padStart(2, '0');
             const mm = String(now.getMinutes()).padStart(2, '0');
             const docId = String(Date.now());
-            const sender = (user && (user.name || user.username)) || (senderId === 'web-browser' ? 'Web Console' : String(senderId || 'Peer'));
+            const sender = (user && (user.name || user.username)) || (senderId === 'web-browser' ? ((this._webNode && this._webNode.username) || 'Web Console') : String(senderId || 'Peer'));
             const row = {
                 _id: docId,
                 id: docId,
