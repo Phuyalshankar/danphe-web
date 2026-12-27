@@ -2719,6 +2719,16 @@ class DolphinWebEngine {
 
             // Universal Action Forwarder to Backend Server (app.logic.js)
             var normAct = lowerAct.replace(/::/g, '.');
+            if (lowerAct.startsWith('dial:')) {
+              var dKey = actionStr.slice(5).trim();
+              var curDial = String(state['call::calleeExt'] || state['call.calleeExt'] || '');
+              var nextDial = dKey.toLowerCase() === 'del' ? curDial.slice(0, -1) : (curDial + dKey);
+              state['call::calleeExt'] = nextDial;
+              state['call.calleeExt'] = nextDial;
+              state['bus:call::calleeExt'] = nextDial;
+              updateDOM();
+              return;
+            }
             if (normAct === 'media.mute' && window.__danpheWebRtc) {
               window.__danpheWebRtc.toggleMute();
               return;
