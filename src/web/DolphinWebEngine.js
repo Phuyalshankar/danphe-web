@@ -1702,12 +1702,14 @@ class DolphinWebEngine {
             var checkSingleMatch = function(tok) {
               var cleanTarget = tok.trim().toLowerCase();
               if (!cleanTarget) return false;
-              return routeReg
-                ? (cleanTarget === regStateVal.toLowerCase())
-                : ((state['10'] !== undefined && cleanTarget === String(state['10']).toLowerCase()) ||
-                   cleanTarget === activeNav ||
-                   cleanTarget === pageMap[activeNav] ||
-                   (pageMap[cleanTarget] !== undefined && pageMap[cleanTarget] === pageMap[activeNav]));
+              if (routeReg) return cleanTarget === regStateVal.toLowerCase();
+              if (state['10'] !== undefined && state['10'] !== null && String(state['10']) !== '') {
+                var r10 = String(state['10']).toLowerCase();
+                return cleanTarget === r10 || (pageMap[cleanTarget] !== undefined && String(pageMap[cleanTarget]).toLowerCase() === r10);
+              }
+              return cleanTarget === activeNav ||
+                cleanTarget === pageMap[activeNav] ||
+                (pageMap[cleanTarget] !== undefined && pageMap[cleanTarget] === pageMap[activeNav]);
             };
             var isNegated = pTarget.charAt(0) === '!';
             var tokenStr = isNegated ? pTarget.substring(1) : pTarget;
@@ -2613,6 +2615,29 @@ class DolphinWebEngine {
               return false;
             }
 
+            // 0. Media Engine & Dialpad fast-path (must run BEFORE generic :: slot return!)
+            var preNormAct = lowerAct.replace(/::/g, '.');
+            if (preNormAct === 'media.mute' && window.__danpheWebRtc) {
+              window.__danpheWebRtc.toggleMute();
+              postAction(actionStr, triggerTxVal, triggerValues);
+              return;
+            }
+            if (preNormAct === 'media.ctrl') {
+              if (window.__danpheWebRtc) {
+                if (String(triggerTxVal) === '2') {
+                  window.__danpheWebRtc.endCall();
+                  state['media::ring'] = 0; state['media.ring'] = 0; state['1856:7'] = 0;
+                } else if (String(triggerTxVal) === '1') {
+                  window.__danpheWebRtc.startCall(false);
+                } else if (String(triggerTxVal) === '3') {
+                  window.__danpheWebRtc.startCall(true);
+                }
+              }
+              updateDOM();
+              postAction(actionStr, triggerTxVal, triggerValues);
+              return;
+            }
+
             // 1. Universal Navigation and Slot Action Handler
             if (lowerAct.startsWith('nav::') || lowerAct.startsWith('nav:') || lowerAct.startsWith('tab:') || lowerAct.startsWith('nav.to:') || lowerAct.startsWith('app:nav:')) {
               var screenName = actionStr.indexOf('::') !== -1
@@ -2966,6 +2991,13 @@ class DolphinWebEngine {
                   if (typeof reg === 'number') {
                     state['0x' + reg.toString(16).toLowerCase()] = val;
                     state['bus:0x' + reg.toString(16).toLowerCase()] = val;
+                    if (reg === 10) {
+                      var sseNav = Object.keys(screenMap).find(function(k) { return String(screenMap[k]) === String(val); });
+                      state['nav'] = sseNav || String(val);
+                      state['nav::current'] = state['nav'];
+                      scheduleSseDomUpdate();
+                      return;
+                    }
                   }
                   if (isRegBoundInDom(reg)) {
                     scheduleSseDomUpdate();
