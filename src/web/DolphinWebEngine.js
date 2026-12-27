@@ -1697,8 +1697,14 @@ class DolphinWebEngine {
 
             // 4. Simple, Comma-Separated, or Negated (!login) Route Match
             var routeReg = p.getAttribute('data-route-reg');
+            var routeSlot = p.getAttribute('data-slot') || p.getAttribute('slot') || '';
             var pRxKey = p.getAttribute('data-rx') || p.getAttribute('rx') || '';
-            var regStateVal = routeReg ? String(state[routeReg] !== undefined ? state[routeReg] : (pRxKey && state[pRxKey] !== undefined ? state[pRxKey] : (state['bus:' + routeReg] !== undefined ? state['bus:' + routeReg] : '0'))) : null;
+            var regStateVal = routeReg ? String(
+              (routeSlot && state[routeReg + ':' + routeSlot] !== undefined) ? state[routeReg + ':' + routeSlot]
+                : (pRxKey && state[pRxKey] !== undefined ? state[pRxKey]
+                  : (!routeSlot && state[routeReg] !== undefined ? state[routeReg]
+                    : (!routeSlot && state['bus:' + routeReg] !== undefined ? state['bus:' + routeReg] : '0')))
+            ) : null;
             var checkSingleMatch = function(tok) {
               var cleanTarget = tok.trim().toLowerCase();
               if (!cleanTarget) return false;
@@ -2713,8 +2719,12 @@ class DolphinWebEngine {
                 }
                 if (targetVal !== null && targetVal !== undefined && targetVal !== '') {
                   var numTarget = !isNaN(Number(targetVal)) ? Number(targetVal) : targetVal;
-                  state[reg] = numTarget;
-                  state['bus:' + reg] = numTarget;
+                  if (slotNum > 0) {
+                    state[reg + ':' + slotNum] = numTarget;
+                  } else {
+                    state[reg] = numTarget;
+                    state['bus:' + reg] = numTarget;
+                  }
                   if (reg === 10) {
                     var matchedScreen = Object.keys(screenMap).find(function(k) { return String(screenMap[k]) === String(numTarget); });
                     if (matchedScreen) {
