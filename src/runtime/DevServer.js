@@ -110,6 +110,16 @@ class DolphinServer extends EventEmitter {
                         continue;
                     }
 
+                    // 0b. App-ID Handshake: 'I','D' (0x4944) + len(1B) + packageName
+                    if (accumulated[0] === 0x49 && accumulated[1] === 0x44) {
+                        if (accumulated.length < 3) break;
+                        const idLen = accumulated[2];
+                        if (accumulated.length < 3 + idLen) break;
+                        device.appId = accumulated.slice(3, 3 + idLen).toString('utf8').trim();
+                        accumulated = accumulated.slice(3 + idLen);
+                        continue;
+                    }
+
                     // 2. ⚡ Secure SISO 7-byte Stream: 'SS' (0x5353)
                     if (accumulated[0] === 0x53 && accumulated[1] === 0x53) {
                         if (accumulated.length < 7) break;
@@ -236,13 +246,16 @@ class DolphinServer extends EventEmitter {
         header.writeUInt32LE(outData ? outData.length : 0, 1);
         const payload = outData ? Buffer.concat([header, outData]) : header;
 
+        const expAppId = this.expectedAppId || 'org.danphe.nativepro';
         if (id) {
             const device = this.devices.get(id);
             if (device) {
+                if (opcode === 0x01 && device.appId && device.appId !== expAppId) return;
                 try { device.socket.write(payload); } catch(e) {}
             }
         } else {
             for (const device of this.devices.values()) {
+                if (opcode === 0x01 && device.appId && device.appId !== expAppId) continue;
                 try { device.socket.write(payload); } catch(e) {}
             }
         }
@@ -292,8 +305,10 @@ class DolphinServer extends EventEmitter {
         header.writeUInt32LE(outData ? outData.length : 0, 1);
         const payload = outData ? Buffer.concat([header, outData]) : header;
 
+        const expAppId = this.expectedAppId || 'org.danphe.nativepro';
         for (const [id, dev] of this.devices.entries()) {
             if (excludeId && id === excludeId) continue;
+            if (opcode === 0x01 && dev.appId && dev.appId !== expAppId) continue;
             try {
                 dev.socket.write(payload);
                 sent++;
@@ -347,6 +362,15 @@ class DevServer extends EventEmitter {
         this.tcpAllowlist = Array.isArray(options.tcpAllowlist) ? options.tcpAllowlist : null;
 
         this.server = new DolphinServer({ host: this.host, port: this.port, production: this.production, tcpAllowlist: this.tcpAllowlist });
+        try {
+            const cfgPath = path.join(this.watchDir, 'danphe.config.js');
+            if (fs.existsSync(cfgPath)) {
+                delete require.cache[require.resolve(cfgPath)];
+                const cfg = require(cfgPath);
+                if (cfg && cfg.appId) this.server.expectedAppId = String(cfg.appId);
+            }
+        } catch (_) {}
+        if (options.appId) this.server.expectedAppId = String(options.appId);
         this.httpServer = null;
 
         this._bundle = null;
@@ -492,7 +516,11 @@ class DevServer extends EventEmitter {
         this.server.on('deviceConnected', (device) => {
             console.log(`✅ Device ${device.id} connected (${device.addr})`);
             if (this._bundle) {
-                this.server.sendToDevice(device.id, this._bundle, 0x01); // FULL_RELOAD
+                setTimeout(() => {
+                    if (this.server.devices.has(device.id)) {
+                        this.server.sendToDevice(device.id, this._bundle, 0x01); // FULL_RELOAD (App-ID guarded)
+                    }
+                }, 140);
             }
 
             // ⚡ TITAN-BUS MASTER AUTHORITATIVE REGISTER SYNC

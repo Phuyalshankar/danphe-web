@@ -85,7 +85,12 @@ class TitanBusWatcher {
         });
 
         if (this.tcpHighway) {
-            this.tcpHighway.onClientConnected = (socket) => this.sendInitialSync(socket);
+            this.tcpHighway.onClientConnected = (socket, meta) => {
+                setTimeout(() => {
+                    if (socket.destroyed) return;
+                    if (this.tcpHighway.isAppAllowed(meta)) this.sendInitialSync(socket);
+                }, 140);
+            };
         }
 
         console.log(`👁️ [TitanBusWatcher] Monitoring entire project (${projectRoot}) via 16-bit TitanBus Highway`);

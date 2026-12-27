@@ -31,7 +31,7 @@ class DanpheDevHub {
         this.repoRoot = options.repoRoot || null;
 
         this.httpServer = new HttpDashboardServer({ port: this.httpPort, tcpPort: this.tcpPort, entryFile: this.entryFile, repoRoot: this.repoRoot });
-        this.tcpHighway = new TcpRegisterHighway({ port: this.tcpPort });
+        this.tcpHighway = new TcpRegisterHighway({ port: this.tcpPort, appId: options.appId || null });
         this.udpFinder = new UdpDeviceFinder({ tcpPort: this.tcpPort });
         this.hotpatchEngine = new HotpatchEngine();
         this.titanBusWatcher = null;

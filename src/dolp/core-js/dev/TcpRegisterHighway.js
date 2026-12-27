@@ -17,6 +17,7 @@ class TcpRegisterHighway {
      */
     constructor(options = {}) {
         this.port = options.port || 9091;
+        this.expectedAppId = options.appId || null;
         this.devices = new Map(); // socket -> deviceMetadata
         this.server = null;
         this.onDeviceChange = null;
@@ -93,6 +94,16 @@ class TcpRegisterHighway {
                 try { socket.write(Buffer.from([0x05, 0x00, 0x00, 0x00, 0x00])); } catch (_) {}
                 off += 1;
                 continue;
+            }
+
+            // 0b. App-ID Handshake: 'I','D' (0x4944) + len(1B) + packageName
+            if (rem >= 3 && chunk[off] === 0x49 && chunk[off + 1] === 0x44) {
+                const nLen = chunk[off + 2];
+                if (rem >= 3 + nLen) {
+                    meta.appId = chunk.slice(off + 3, off + 3 + nLen).toString('utf8').trim();
+                    off += 3 + nLen;
+                    continue;
+                }
             }
 
             // 1. Check for Micro SISO: 'SI' (0x5349, 6 bytes)
@@ -194,10 +205,17 @@ class TcpRegisterHighway {
         }
     }
 
+    isAppAllowed(meta) {
+        if (!this.expectedAppId || !meta || !meta.appId) return true;
+        return meta.appId === this.expectedAppId;
+    }
+
     broadcast(buffer) {
         if (!buffer) return;
         const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
-        for (const [socket] of this.devices) {
+        const isLayoutPkt = buf.length > 0 && (buf[0] === 0x01 || buf[0] === 0x03 || buf[0] === 0x05);
+        for (const [socket, meta] of this.devices) {
+            if (isLayoutPkt && !this.isAppAllowed(meta)) continue;
             try {
                 socket.write(buf);
             } catch (_) {}
