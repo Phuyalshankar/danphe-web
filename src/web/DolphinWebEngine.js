@@ -1086,6 +1086,13 @@ class DolphinWebEngine {
           if (bearer) hdrs['Authorization'] = 'Bearer ' + bearer;
           var body = { action: act, value: (val !== undefined && val !== null) ? String(val) : '' };
           if (vals && typeof vals === 'object') body.values = vals;
+          if (window.__danpheBridgeBase) {
+            fetch(window.__danpheBridgeBase + '/action', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body)
+            }).catch(function() {});
+          }
           try {
             return fetch(actionEndpoint, {
               method: 'POST',
