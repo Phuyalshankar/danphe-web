@@ -1698,12 +1698,13 @@ class DolphinWebEngine {
             // 4. Simple, Comma-Separated, or Negated (!login) Route Match
             var routeReg = p.getAttribute('data-route-reg');
             var routeSlot = p.getAttribute('data-slot') || p.getAttribute('slot') || '';
+            var hasSlot = !!(routeSlot && routeSlot !== '0');
             var pRxKey = p.getAttribute('data-rx') || p.getAttribute('rx') || '';
             var regStateVal = routeReg ? String(
-              (routeSlot && state[routeReg + ':' + routeSlot] !== undefined) ? state[routeReg + ':' + routeSlot]
+              (hasSlot && state[routeReg + ':' + routeSlot] !== undefined) ? state[routeReg + ':' + routeSlot]
                 : (pRxKey && state[pRxKey] !== undefined ? state[pRxKey]
-                  : (!routeSlot && state[routeReg] !== undefined ? state[routeReg]
-                    : (!routeSlot && state['bus:' + routeReg] !== undefined ? state['bus:' + routeReg] : '0')))
+                  : (!hasSlot && state[routeReg] !== undefined ? state[routeReg]
+                    : (!hasSlot && state['bus:' + routeReg] !== undefined ? state['bus:' + routeReg] : '0')))
             ) : null;
             var checkSingleMatch = function(tok) {
               var cleanTarget = tok.trim().toLowerCase();
