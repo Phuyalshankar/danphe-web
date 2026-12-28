@@ -110,13 +110,19 @@ class DolphinServer extends EventEmitter {
                         continue;
                     }
 
-                    // 0b. App-ID Handshake: 'I','D' (0x4944) + len(1B) + packageName
+                    // 0b. App-ID Handshake: 'I','D' (0x4944) + len(1B) + packageName (FAIL-CLOSED)
                     if (accumulated[0] === 0x49 && accumulated[1] === 0x44) {
                         if (accumulated.length < 3) break;
                         const idLen = accumulated[2];
                         if (accumulated.length < 3 + idLen) break;
                         device.appId = accumulated.slice(3, 3 + idLen).toString('utf8').trim();
                         accumulated = accumulated.slice(3 + idLen);
+                        const expAppId = this.expectedAppId || 'org.danphe.nativepro';
+                        if (device.appId && device.appId !== expAppId) {
+                            console.warn(`⛔ [DevServer Guard] Rejected mismatched appId "${device.appId}" (expected "${expAppId}")`);
+                            try { socket.destroy(); } catch (_) {}
+                            return;
+                        }
                         continue;
                     }
 
@@ -250,12 +256,12 @@ class DolphinServer extends EventEmitter {
         if (id) {
             const device = this.devices.get(id);
             if (device) {
-                if (opcode === 0x01 && device.appId && device.appId !== expAppId) return;
+                if (opcode === 0x01 && device.appId !== expAppId) return;
                 try { device.socket.write(payload); } catch(e) {}
             }
         } else {
             for (const device of this.devices.values()) {
-                if (opcode === 0x01 && device.appId && device.appId !== expAppId) continue;
+                if (opcode === 0x01 && device.appId !== expAppId) continue;
                 try { device.socket.write(payload); } catch(e) {}
             }
         }
@@ -308,7 +314,7 @@ class DolphinServer extends EventEmitter {
         const expAppId = this.expectedAppId || 'org.danphe.nativepro';
         for (const [id, dev] of this.devices.entries()) {
             if (excludeId && id === excludeId) continue;
-            if (opcode === 0x01 && dev.appId && dev.appId !== expAppId) continue;
+            if (opcode === 0x01 && dev.appId !== expAppId) continue;
             try {
                 dev.socket.write(payload);
                 sent++;

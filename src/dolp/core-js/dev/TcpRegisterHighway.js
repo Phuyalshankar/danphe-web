@@ -96,12 +96,17 @@ class TcpRegisterHighway {
                 continue;
             }
 
-            // 0b. App-ID Handshake: 'I','D' (0x4944) + len(1B) + packageName
+            // 0b. App-ID Handshake: 'I','D' (0x4944) + len(1B) + packageName (FAIL-CLOSED)
             if (rem >= 3 && chunk[off] === 0x49 && chunk[off + 1] === 0x44) {
                 const nLen = chunk[off + 2];
                 if (rem >= 3 + nLen) {
                     meta.appId = chunk.slice(off + 3, off + 3 + nLen).toString('utf8').trim();
                     off += 3 + nLen;
+                    if (this.expectedAppId && meta.appId !== this.expectedAppId) {
+                        console.warn(`⛔ [Hotpatch Guard] Rejected mismatched appId "${meta.appId}" (expected "${this.expectedAppId}")`);
+                        try { socket.destroy(); } catch (_) {}
+                        return;
+                    }
                     continue;
                 }
             }
@@ -206,8 +211,8 @@ class TcpRegisterHighway {
     }
 
     isAppAllowed(meta) {
-        if (!this.expectedAppId || !meta || !meta.appId) return true;
-        return meta.appId === this.expectedAppId;
+        if (!this.expectedAppId) return true;
+        return Boolean(meta && meta.appId && meta.appId === this.expectedAppId);
     }
 
     broadcast(buffer) {
