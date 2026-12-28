@@ -58,14 +58,19 @@ class HttpDashboardServer {
     }
 
     listApkBuilds() {
-        const repoRoot = this.getRepoRoot();
-        const searchDirs = [
-            path.join(repoRoot, 'android/app/build/outputs/apk/release'),
-            path.join(repoRoot, 'android/app/build/outputs/apk/debug'),
-            this.getDistDir(),
-            path.join(repoRoot, 'dist'),
-            path.join(repoRoot, 'scaffold-app/dist')
-        ];
+        const repoRoot = path.resolve(this.getRepoRoot());
+        const projectDist = path.resolve(this.getDistDir());
+        const isExternalProject = !projectDist.toLowerCase().startsWith(repoRoot.toLowerCase());
+        // Never leak another project's shared Gradle APK into an external app's dashboard!
+        const searchDirs = isExternalProject
+            ? [projectDist]
+            : [
+                projectDist,
+                path.join(repoRoot, 'android/app/build/outputs/apk/release'),
+                path.join(repoRoot, 'android/app/build/outputs/apk/debug'),
+                path.join(repoRoot, 'dist'),
+                path.join(repoRoot, 'scaffold-app/dist')
+            ];
         const byName = new Map();
         for (const dir of searchDirs) {
             if (!fs.existsSync(dir)) continue;
