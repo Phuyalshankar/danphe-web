@@ -149,6 +149,18 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
             declaredRegisters[`${varName}.${f}`] = sym;
             globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
         });
+    } else if (lower === 'push' || lower === 'fcm') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow === 'provider' || fLow === 'mode') sym = { reg: 0x0650, slot: 1 };
+            else if (fLow === 'topic' || fLow === 'subscribe') sym = { reg: 0x0650, slot: 2 };
+            else if (fLow === 'cmd' || fLow === 'ctrl' || fLow === 'refresh') sym = { reg: 0x0650, slot: 3 };
+            else if (fLow === 'wire' || fLow === 'payload' || fLow === 'last') sym = { reg: 0x0650, slot: 4 };
+            else sym = { reg: 0x0650, slot: 0 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
     } else if (lower === 'error' || lower === 'diagnostics') {
         fields.forEach((f) => {
             const fLow = f.toLowerCase();
