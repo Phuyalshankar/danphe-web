@@ -295,10 +295,19 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
             declaredRegisters[`${varName}.${f}`] = sym;
             globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
         });
+    } else if (lower === 'role' || lower === 'profsync' || lower === 'profileview') {
+        const pBase = lower === 'role' ? 0x039B : (lower === 'profsync' ? 0x0393 : 0x0399);
+        declaredRegisters[varName].reg = pBase;
+        declaredRegisters[varName].slot = 0;
+        globalSymbolTable.register(varName, pBase, 0);
+        fields.forEach((f, idx) => {
+            const sym = { reg: pBase, slot: idx + 1 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
     } else {
         const semanticBases = {
-            userprofile: 0x8100, survey: 0x0168, locationsurvey: 0x0168,
-            deviceinfo: 0x00A0, profsync: 0x0393, profileview: 0x0399, role: 0x039B,
+            userprofile: 0x8100, survey: 0x0168, locationsurvey: 0x0168, deviceinfo: 0x00A0,
             audionote: 0x0747, audiouri: 0x0748, serial: 0x017B, drawer: 0x0560,
             extdisplay: 0x017C, ipixel: 0x017C, led: 0x017C,
             analog: 0x4100, transform: 0x4100, anim: 0x4700, timer: 0x5001
