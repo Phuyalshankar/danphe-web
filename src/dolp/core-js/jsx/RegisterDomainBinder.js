@@ -161,6 +161,19 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
             declaredRegisters[`${varName}.${f}`] = sym;
             globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
         });
+    } else if (lower === 'serial' || lower === 'serialhttp') {
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            let sym;
+            if (fLow === 'state' || fLow === 'status') sym = { reg: 0x0410, slot: 1 };
+            else if (fLow === 'cmd' || fLow === 'ctrl') sym = { reg: 0x0410, slot: 2 };
+            else if (fLow === 'seq' || fLow === 'cursor') sym = { reg: 0x0410, slot: 3 };
+            else if (fLow === 'txcount' || fLow === 'tx') sym = { reg: 0x0410, slot: 4 };
+            else if (fLow === 'rxcount' || fLow === 'rx') sym = { reg: 0x0410, slot: 5 };
+            else sym = { reg: 0x0410, slot: 0 };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
     } else if (lower === 'error' || lower === 'diagnostics') {
         fields.forEach((f) => {
             const fLow = f.toLowerCase();
