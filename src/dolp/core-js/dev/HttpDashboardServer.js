@@ -308,10 +308,14 @@ class HttpDashboardServer {
                     res.end('app.dolp Not Built');
                 }
             } else if (urlPath.startsWith('/assets/')) {
-                const relName = path.basename(decodeURIComponent(urlPath.slice('/assets/'.length)));
+                let rawRel = decodeURIComponent(urlPath.slice('/assets/'.length)).split('..').join('');
+                while (rawRel.startsWith('/')) rawRel = rawRel.slice(1);
+                const relName = path.basename(rawRel);
                 const projRoot = this.entryFile ? path.dirname(path.resolve(this.entryFile)) : process.cwd();
                 const candidates = [
+                    path.join(projRoot, 'assets', rawRel),
                     path.join(projRoot, 'assets', relName),
+                    path.join(projRoot, 'assets', 'images', relName),
                     path.join(projRoot, relName),
                     path.resolve(__dirname, '../../icons', relName)
                 ];
