@@ -33,7 +33,7 @@ class TitanBusWatcher {
         this.targetFile = options.targetFile;
         this.symbolProvider = options.symbolProvider || null;
         this.repoRoot = options.repoRoot || process.cwd();
-        this.syncToAndroidAssets = options.syncToAndroidAssets !== false;
+        this.syncToAndroidAssets = options.syncToAndroidAssets === true;
         this.tcpHighway = options.tcpHighway;
         this.hotpatchEngine = options.hotpatchEngine || new HotpatchEngine();
         this.previousCount = null;
