@@ -283,6 +283,18 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
             declaredRegisters[`${varName}.${f}`] = sym;
             globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
         });
+    } else if (lower === 'peerpolicy' || lower === 'peer') {
+        const slotMap = { mode: 0, policy: 0, state: 0, peer: 1, id: 1, target: 1, label: 2, status: 2 };
+        declaredRegisters[varName].reg = 0x03B3;
+        declaredRegisters[varName].slot = 0;
+        globalSymbolTable.register(varName, 0x03B3, 0);
+        fields.forEach((f) => {
+            const fLow = f.toLowerCase();
+            const slot = slotMap[fLow] !== undefined ? slotMap[fLow] : 0;
+            const sym = { reg: 0x03B3, slot };
+            declaredRegisters[`${varName}.${f}`] = sym;
+            globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
+        });
     } else if (lower === 'history') {
         const slotMap = {
             cmd: 1, record: 1, undo: 2, redo: 3, clear: 4, count: 5, cursor: 6,
