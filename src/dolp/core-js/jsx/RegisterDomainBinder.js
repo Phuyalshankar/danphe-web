@@ -254,7 +254,8 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
             tag: 8, type: 8, group: 9, room: 9,
             filesend: 10, filepct: 11, filestatus: 12, fileopen: 13,
             autosharech: 14, autoshare: 14, filecancel: 15, cancel: 15,
-            fileacceptmode: 16, acceptmode: 16
+            fileacceptmode: 16, acceptmode: 16,
+            notifpage: 17, filepage: 17
         };
         let nextAppSlot = 48;
         declaredRegisters[varName].reg = 0x03B1;
