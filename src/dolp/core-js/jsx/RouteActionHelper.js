@@ -69,8 +69,15 @@ function resolveSecondaryTx(props, resolveSymbol, resolveRouteIndex) {
             const valName = kv.substring(eqIdx + 1).trim();
             const sym = resolveSymbol ? resolveSymbol(regName, false) : null;
             if (sym && sym.reg > 0) {
-                const valIdx = resolveRouteIndex ? resolveRouteIndex(valName, regName) : undefined;
-                if (valIdx !== undefined) out.push(`tx:${sym.reg}:${valIdx}`);
+                let valIdx = resolveRouteIndex ? resolveRouteIndex(valName, regName) : undefined;
+                if (valIdx === undefined && resolveSymbol) {
+                    const valSym = resolveSymbol(valName, false);
+                    if (valSym && valSym.reg > 0) valIdx = valSym.reg;
+                }
+                if (valIdx !== undefined) {
+                    const slot = sym.slot || 0;
+                    out.push(slot > 0 ? `tx:${sym.reg}:${slot}:${valIdx}` : `tx:${sym.reg}:${valIdx}`);
+                }
             }
         }
     }

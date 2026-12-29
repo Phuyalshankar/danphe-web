@@ -133,6 +133,8 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
             else if (fLow === 'title') sym = { reg: 0x0621, slot: 0 };
             else if (fLow === 'body' || fLow === 'message') sym = { reg: 0x0621, slot: 1 };
             else if (fLow === 'category') sym = { reg: 0x0621, slot: 2 };
+            else if (fLow === 'clickpage' || fLow === 'clickaction' || fLow === 'page' || fLow === 'route') sym = { reg: 0x0621, slot: 3 };
+            else if (fLow === 'clickreg' || fLow === 'routereg') sym = { reg: 0x0621, slot: 4 };
             else sym = { reg: 0x0620, slot: 0 };
             declaredRegisters[`${varName}.${f}`] = sym;
             globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
