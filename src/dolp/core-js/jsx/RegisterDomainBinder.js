@@ -284,7 +284,14 @@ function bindDeclaredDomainFields(lower, varName, fields, fieldBindings, explici
             globalSymbolTable.register(`${varName}.${f}`, sym.reg, sym.slot);
         });
     } else if (lower === 'peerpolicy' || lower === 'peer') {
-        const slotMap = { mode: 0, policy: 0, state: 0, peer: 1, id: 1, target: 1, label: 2, status: 2 };
+        const slotMap = {
+            mode: 0, policy: 0, state: 0,
+            peer: 1, id: 1, target: 1,
+            label: 2, status: 2,
+            msgonly: 3, mutecalls: 3,
+            dnd: 4, mute: 4,
+            block: 5, blocked: 5
+        };
         declaredRegisters[varName].reg = 0x03B3;
         declaredRegisters[varName].slot = 0;
         globalSymbolTable.register(varName, 0x03B3, 0);
