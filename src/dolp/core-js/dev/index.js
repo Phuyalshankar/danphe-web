@@ -37,9 +37,8 @@ class DanpheDevHub {
         this.titanBusWatcher = null;
         this.telemetryBridge = null;
 
-        // Connect live device list provider & TB CRUD broadcaster to dashboard
+        // Connect live device list provider to dashboard
         this.httpServer.devicesProvider = () => this.tcpHighway.getDeviceList();
-        this.httpServer.crudBroadcaster = (pkt) => this.tcpHighway.broadcast(pkt);
 
         // Sync device counts to HTTP Dashboard
         this.tcpHighway.onDeviceChange = () => {

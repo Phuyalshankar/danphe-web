@@ -12,7 +12,6 @@ const path = require('path');
 const { renderDashboardHtml } = require('./DashboardTemplate');
 const { getMainIp, getLocalIps } = require('./NetworkUtils');
 const { JsxHttpPageServer } = require('./JsxHttpPageServer');
-const { handleQrRequest } = require('./QrCheckInHandler');
 
 class HttpDashboardServer {
     /**
@@ -25,7 +24,6 @@ class HttpDashboardServer {
         this.tcpPort = options.tcpPort !== undefined ? options.tcpPort : 9091;
         this.server = null;
         this.devicesProvider = null; // function returning array of devices
-        this.crudBroadcaster = null; // function broadcasting raw 'TB' frame to TCP peers
         this.hotpatchesCount = 0;
         this.apkPath = options.apkPath || null;
         this.entryFile = options.entryFile || null;
@@ -330,8 +328,6 @@ class HttpDashboardServer {
                     res.writeHead(404, { 'Content-Type': 'text/plain' });
                     res.end('Asset Not Found');
                 }
-            } else if (urlPath === '/qr' || urlPath === '/qr/alert') {
-                handleQrRequest(req, res, req.url, this);
             } else if (!this.jsxHttpServer.handleRequest(urlPath, req.url, res)) {
                 res.writeHead(404, { 'Content-Type': 'text/plain' });
                 res.end('Not Found');
