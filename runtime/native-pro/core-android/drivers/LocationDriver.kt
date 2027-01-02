@@ -24,13 +24,16 @@ import org.danphe.nativepro.bus.TitanBus
 class LocationDriver(private val context: Context) : LocationListener {
 
     private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-    private var isListening = false
+    @Volatile private var isListening = false
+    @Volatile private var starting = false
+    @Volatile private var selfUpdating = false
 
     fun initialize() {
         LocationSurveyEngine.initialize()
         startListening()
 
         TitanBus.rx(RegSymbols.LOCATION, 0) { pwr ->
+            if (selfUpdating) return@rx
             if (pwr == 1) startListening() else if (pwr == 0) stopListening()
         }
     }
@@ -40,10 +43,16 @@ class LocationDriver(private val context: Context) : LocationListener {
         startListening()
     }
 
+    private fun emitState(v: Int) {
+        selfUpdating = true
+        try { TitanBus.tx(RegSymbols.LOCATION, 0, v) } finally { selfUpdating = false }
+    }
+
     @SuppressLint("MissingPermission")
     fun startListening() {
         val lm = locationManager ?: return
-        if (isListening) return
+        if (isListening || starting) return
+        starting = true
 
         try {
             val candidates = mutableListOf<Location>()
@@ -56,12 +65,6 @@ class LocationDriver(private val context: Context) : LocationListener {
                 } catch (_: Throwable) {}
             }
             val latest = candidates.maxByOrNull { it.time }
-
-            if (latest != null) {
-                onLocationChanged(latest)
-            } else {
-                TitanBus.tx(RegSymbols.LOCATION, 0, 2) // 2 = Acquiring real fix
-            }
 
             var anyStarted = false
             val targetProviders = mutableListOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
@@ -85,23 +88,30 @@ class LocationDriver(private val context: Context) : LocationListener {
                 } catch (_: Throwable) {}
             }
 
-            if (anyStarted) {
-                isListening = true
-                if (latest == null) TitanBus.tx(RegSymbols.LOCATION, 0, 2)
+            isListening = anyStarted
+            if (latest != null) {
+                onLocationChanged(latest)
+            } else if (anyStarted) {
+                emitState(2) // 2 = Acquiring real fix
+            } else {
+                emitState(0)
             }
         } catch (_: Throwable) {
-            TitanBus.tx(RegSymbols.LOCATION, 0, 0)
+            emitState(0)
+        } finally {
+            starting = false
         }
     }
 
     fun stopListening() {
+        if (!isListening) return
         try { locationManager?.removeUpdates(this) } catch (_: Throwable) {}
         isListening = false
-        TitanBus.tx(RegSymbols.LOCATION, 0, 0)
+        emitState(0)
     }
 
     override fun onLocationChanged(loc: Location) {
-        TitanBus.tx(RegSymbols.LOCATION, 0, 1) // 1 = Active Real Fix
+        emitState(1) // 1 = Active Real Fix (never re-enters own rx(LOCATION, 0))
         TitanBus.tx(RegSymbols.LOCATION, 1, (loc.latitude * 1_000_000).toInt())
         TitanBus.tx(RegSymbols.LOCATION, 2, (loc.longitude * 1_000_000).toInt())
         TitanBus.tx(RegSymbols.LOCATION, 3, loc.altitude.toInt())

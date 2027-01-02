@@ -814,8 +814,11 @@ class TitanJSXCompiler {
                 // meta.action `gesture:swipe-left,long-press`; tx supplies targetReg.
                 const gestureAction = GestureEvents.gestureAction(props.gesture);
                 if (gestureAction.length > 0) action = gestureAction;
-            } else if (props.action) {
-                action = String(props.action);
+            } else if (props.action || props.act) {
+                // `act` is the official attribute; legacy `action` is an accepted
+                // alias. Both must produce the identical wire string so that a
+                // mistaken `action="..."` never changes (or loses) the action.
+                action = String(props.action !== undefined && props.action !== null && props.action !== '' ? props.action : props.act);
             } else if (rxTarget !== undefined && rxReg === 0 && String(rxTarget).trim().length > 0) {
                 action = `rx:${String(rxTarget).trim()}`;
             } else if (props.collection) {

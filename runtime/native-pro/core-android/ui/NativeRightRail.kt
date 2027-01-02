@@ -221,6 +221,22 @@ object NativeRightRail {
         private var downX = 0f
         private var downY = 0f
         private var dragging = false
+        private var suppressForHScroll = false
+
+        private fun isInsideHScroll(view: View, rawX: Float, rawY: Float, loc: IntArray): Boolean {
+            if (!view.isShown) return false
+            view.getLocationOnScreen(loc)
+            if (rawX < loc[0] || rawX > loc[0] + view.width || rawY < loc[1] || rawY > loc[1] + view.height) return false
+            if ((view is android.widget.HorizontalScrollView || view is android.webkit.WebView) &&
+                (view.canScrollHorizontally(1) || view.canScrollHorizontally(-1))
+            ) return true
+            if (view is ViewGroup) {
+                for (i in view.childCount - 1 downTo 0) {
+                    if (isInsideHScroll(view.getChildAt(i), rawX, rawY, loc)) return true
+                }
+            }
+            return false
+        }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
             if (!enabled) return false
@@ -229,8 +245,10 @@ object NativeRightRail {
                     downX = ev.rawX
                     downY = ev.rawY
                     dragging = false
+                    suppressForHScroll = !isOpen && isInsideHScroll(this, ev.rawX, ev.rawY, IntArray(2))
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (suppressForHScroll) return false
                     val dx = ev.rawX - downX
                     val dy = ev.rawY - downY
                     val horizontal = abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.25f
@@ -239,6 +257,7 @@ object NativeRightRail {
                         return true
                     }
                 }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> suppressForHScroll = false
             }
             return super.onInterceptTouchEvent(ev)
         }

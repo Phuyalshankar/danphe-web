@@ -38,6 +38,10 @@ object RouteLifecycleHelper {
         val entry = parse(view, action, fallbackPageNum)
         entriesByKey.getOrPut(routeKey) { mutableListOf() }.add(entry)
         lastPageByKey[routeKey] = activePage
+        if (view.tag == "danphe_flip_back") {
+            view.visibility = View.GONE
+            return
+        }
         val vis = entry.matches(activePage) && CapabilityGateHelper.isAllowed(view)
         view.visibility = if (vis) View.VISIBLE else View.GONE
         android.util.Log.i("DanpheRoute", "REG key=$routeKey action=$action active=$activePage vis=$vis parent=${view.parent?.javaClass?.simpleName}")
@@ -85,7 +89,25 @@ object RouteLifecycleHelper {
             val nowVisible = entry.matches(targetPage) && CapabilityGateHelper.isAllowed(entry.view)
             val wasVisible = entry.view.visibility == View.VISIBLE
             entry.view.visibility = if (nowVisible) View.VISIBLE else View.GONE
+            if (nowVisible && !wasVisible) {
+                AnimationBinder.replay(entry.view)
+            }
             android.util.Log.i("DanpheRoute", "  -> include=${entry.includePages} excl=${entry.excludePages} nowVis=$nowVisible fetch=${entry.fetchUrl}")
+            if (nowVisible && !wasVisible) {
+                entry.view.post {
+                    var p = entry.view.parent
+                    while (p != null && p !is android.widget.ScrollView) p = p.parent
+                    val sv = p as? android.widget.ScrollView ?: return@post
+                    if (entry.view.height > 0 && sv.height > 0) {
+                        val rect = android.graphics.Rect()
+                        entry.view.getDrawingRect(rect)
+                        sv.offsetDescendantRectToMyCoords(entry.view, rect)
+                        if (rect.bottom > sv.scrollY + sv.height) {
+                            sv.smoothScrollTo(0, (rect.bottom - sv.height).coerceAtLeast(0))
+                        }
+                    }
+                }
+            }
             if (nowVisible && !wasVisible && !entry.fetchUrl.isNullOrEmpty()) {
                 httpDriver?.executeAction("fetch:${entry.fetchUrl}")
             }

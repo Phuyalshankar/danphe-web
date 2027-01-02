@@ -82,12 +82,14 @@ function runDev(args = []) {
         tcpPort,
         entryFile: targetFile,
         repoRoot,
+        appId: effConfig.appId || null,
         symbolProvider: effSymbolProvider,
         telemetryUrl: effTelemetryUrl
     });
 
     hub.start(() => {
         console.log(`🌐 HTTP Dashboard on http://${hostIp}:${httpPort} (or http://localhost:${httpPort})`);
+        console.log(`🗄️  TitanDB Console on http://${hostIp}:${httpPort}/db (or http://localhost:${httpPort}/db)`);
         console.log(`⚡ TCP SISO Hotpatch Highway listening on ${hostIp}:${tcpPort}`);
         console.log('👁️  TitanBus Live Watcher active (Zero-Reload Hotpatching)\n');
     });

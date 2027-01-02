@@ -21,19 +21,26 @@ import org.danphe.nativepro.layout.ComponentMeta
  */
 object A11yBinder {
 
-    fun apply(view: View, meta: ComponentMeta?, minTouchPx: Int) {
+    fun apply(view: View, meta: ComponentMeta?, minTouchPx: Int, enforceMinTouch: Boolean = true) {
+        val hasInteractiveAction = meta != null &&
+            meta.action.isNotEmpty() &&
+            !meta.action.startsWith("page:") &&
+            !meta.action.startsWith("key:") &&
+            !meta.action.startsWith("gesture:")
         val isInteractive = view.isClickable ||
             view is Button ||
             view is EditText ||
             view is CompoundButton ||
             view is SeekBar ||
             view is Spinner ||
-            (meta != null && meta.action.isNotEmpty())
+            hasInteractiveAction
 
         if (isInteractive) {
-            val targetMin = if (view.paddingTop > 0 || view.paddingBottom > 0) (minTouchPx * 2 / 3) else minTouchPx
-            if (view.minimumWidth == 0 && targetMin > 0) view.minimumWidth = targetMin
-            if (view.minimumHeight == 0 && targetMin > 0) view.minimumHeight = targetMin
+            if (enforceMinTouch) {
+                val targetMin = if (view.paddingTop > 0 || view.paddingBottom > 0) (minTouchPx * 2 / 3) else minTouchPx
+                if (view.minimumWidth == 0 && targetMin > 0) view.minimumWidth = targetMin
+                if (view.minimumHeight == 0 && targetMin > 0) view.minimumHeight = targetMin
+            }
             view.isFocusable = true
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }

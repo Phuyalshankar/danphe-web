@@ -201,7 +201,8 @@ class FormControlBinder(
         val rxSlot = meta?.targetSlot ?: 0
         
         // Set min/max from metadata if available
-        view.max = meta?.targetVal ?: 100
+        val maxV = meta?.targetVal ?: -1
+        view.max = if (maxV > 0) maxV else 255
         
         if (rxReg > 0) {
             view.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -274,15 +275,20 @@ class FormControlBinder(
         val rxSlot = meta?.targetSlot ?: 0
         
         if (rxReg > 0) {
+            var isProgrammatic = false
             view.setOnCheckedChangeListener { _, isChecked ->
-                TitanBus.tx(rxReg, rxSlot, valueMapper(isChecked))
+                if (!isProgrammatic) {
+                    TitanBus.tx(rxReg, rxSlot, valueMapper(isChecked))
+                }
             }
             
             TitanBus.rxSticky(rxReg, rxSlot) { value ->
                 view.post {
                     val shouldCheck = value != 0
                     if (view.isChecked != shouldCheck) {
+                        isProgrammatic = true
                         view.isChecked = shouldCheck
+                        isProgrammatic = false
                     }
                 }
             }

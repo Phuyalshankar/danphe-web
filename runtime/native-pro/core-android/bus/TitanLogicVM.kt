@@ -41,6 +41,11 @@ object TitanLogicVM {
     private const val OP_TRIG_SIN   = 27
     private const val OP_FMT_NUM    = 28
     private const val OP_EMIT_TX    = 29
+    private const val OP_ARR_NEW    = 30
+    private const val OP_ARR_PUSH   = 31
+    private const val OP_ARR_SET    = 32
+    private const val OP_ARR_DEL    = 33
+    private const val OP_ARR_CLEAR  = 34
 
     private const val MAX_STEPS = 512
     private const val MAX_CASCADE_DEPTH = 16
@@ -188,6 +193,33 @@ object TitanLogicVM {
                         val r = ops[pc++]
                         val s = ops[pc++]
                         stack[sp - 1] = TitanBus.getArrayItem(r, s, stack[sp - 1])
+                    }
+                    OP_ARR_NEW -> if (pc + 1 < n) {
+                        val r = ops[pc++]
+                        val s = ops[pc++]
+                        TitanBus.newArray(r, s)
+                    }
+                    OP_ARR_PUSH -> if (pc + 1 < n && sp > 0) {
+                        val r = ops[pc++]
+                        val s = ops[pc++]
+                        TitanBus.pushArrayItem(r, s, stack[--sp])
+                    }
+                    OP_ARR_SET -> if (pc + 1 < n && sp >= 2) {
+                        val r = ops[pc++]
+                        val s = ops[pc++]
+                        val value = stack[--sp]
+                        val idx = stack[--sp]
+                        TitanBus.setArrayItem(r, s, idx, value)
+                    }
+                    OP_ARR_DEL -> if (pc + 1 < n && sp > 0) {
+                        val r = ops[pc++]
+                        val s = ops[pc++]
+                        TitanBus.deleteArrayItem(r, s, stack[--sp])
+                    }
+                    OP_ARR_CLEAR -> if (pc + 1 < n) {
+                        val r = ops[pc++]
+                        val s = ops[pc++]
+                        TitanBus.clearArray(r, s)
                     }
                     OP_CLAMP -> if (sp >= 3) {
                         val maxV = stack[--sp]

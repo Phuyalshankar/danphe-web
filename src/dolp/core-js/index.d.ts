@@ -419,16 +419,20 @@ export interface DanpheElementProps {
     tx?: RegisterCell<any> | number | string;
     /** Value to transmit when tx triggers */
     val?: string | number | boolean;
+    /** Official Danphe directive (e.g. "TOGGLE", "db:save", "sheet:open") — register-plan/12 */
+    act?: string;
+    /** @deprecated Legacy alias of `act`. Still accepted by the compiler and compiles identically; prefer `act`. */
+    action?: string;
     /** Page index for conditional visibility with route rx */
     page?: number | string;
     /** Text or child elements */
     children?: any;
     /** Optional unique key */
     key?: string | number;
-    /** Click handler */
-    onClick?: (...args: any[]) => void;
-    /** Input change handler */
-    onChange?: (...args: any[]) => void;
+    /** @deprecated Web handlers are forbidden. Use `tx` + `act` instead (register-plan/12). */
+    onClick?: never;
+    /** @deprecated Web handlers are forbidden. Use `rx`/`tx` register binding instead (register-plan/12). */
+    onChange?: never;
     /** Media / image / video source URI */
     src?: string;
     /** Input placeholder text */

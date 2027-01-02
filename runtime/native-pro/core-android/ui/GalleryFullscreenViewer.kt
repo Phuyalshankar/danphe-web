@@ -142,20 +142,119 @@ object GalleryFullscreenViewer {
     }
 
     private class ZoomImageView(ctx: android.content.Context) : ImageView(ctx) {
-        private var scaleFactor = 1f
+        private var fitScale = 1f
+        private var curScale = 1f
+        private val maxScale = 5f
         private val matrixZoom = Matrix()
+        private val savedMatrix = Matrix()
+        private var lastX = 0f
+        private var lastY = 0f
+        private var dragging = false
+        private var fitted = false
+
         private val detector = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(d: ScaleGestureDetector): Boolean {
-                scaleFactor = (scaleFactor * d.scaleFactor).coerceIn(1f, 5f)
-                scaleType = ScaleType.MATRIX
-                matrixZoom.setScale(scaleFactor, scaleFactor, width / 2f, height / 2f)
+                if (!fitted) resetToFit()
+                var factor = d.scaleFactor
+                val target = curScale * factor
+                val minS = fitScale
+                val maxS = fitScale * maxScale
+                if (target > maxS) factor = maxS / curScale
+                else if (target < minS) factor = minS / curScale
+                curScale *= factor
+                matrixZoom.postScale(factor, factor, d.focusX, d.focusY)
+                clampTranslation()
                 imageMatrix = matrixZoom
                 return true
             }
         })
-        init { scaleType = ScaleType.FIT_CENTER }
+
+        private val tapDetector = android.view.GestureDetector(ctx, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (!fitted) resetToFit()
+                if (curScale > fitScale * 1.25f) {
+                    resetToFit()
+                } else {
+                    val target = fitScale * 2.5f
+                    val factor = target / curScale
+                    curScale = target
+                    matrixZoom.postScale(factor, factor, e.x, e.y)
+                    clampTranslation()
+                    imageMatrix = matrixZoom
+                }
+                return true
+            }
+        })
+
+        init { scaleType = ScaleType.MATRIX }
+
+        private fun resetToFit() {
+            val d = drawable ?: return
+            val vw = width.toFloat()
+            val vh = height.toFloat()
+            val dw = d.intrinsicWidth.toFloat()
+            val dh = d.intrinsicHeight.toFloat()
+            if (vw <= 0f || vh <= 0f || dw <= 0f || dh <= 0f) return
+            fitScale = minOf(vw / dw, vh / dh)
+            curScale = fitScale
+            matrixZoom.reset()
+            matrixZoom.postScale(fitScale, fitScale)
+            matrixZoom.postTranslate((vw - dw * fitScale) / 2f, (vh - dh * fitScale) / 2f)
+            imageMatrix = matrixZoom
+            fitted = true
+        }
+
+        private fun clampTranslation() {
+            val d = drawable ?: return
+            val vw = width.toFloat()
+            val vh = height.toFloat()
+            val vals = FloatArray(9)
+            matrixZoom.getValues(vals)
+            val cw = d.intrinsicWidth * vals[Matrix.MSCALE_X]
+            val ch = d.intrinsicHeight * vals[Matrix.MSCALE_Y]
+            var dx = 0f
+            var dy = 0f
+            if (cw <= vw) dx = (vw - cw) / 2f - vals[Matrix.MTRANS_X]
+            else if (vals[Matrix.MTRANS_X] > 0f) dx = -vals[Matrix.MTRANS_X]
+            else if (vals[Matrix.MTRANS_X] + cw < vw) dx = vw - (vals[Matrix.MTRANS_X] + cw)
+            if (ch <= vh) dy = (vh - ch) / 2f - vals[Matrix.MTRANS_Y]
+            else if (vals[Matrix.MTRANS_Y] > 0f) dy = -vals[Matrix.MTRANS_Y]
+            else if (vals[Matrix.MTRANS_Y] + ch < vh) dy = vh - (vals[Matrix.MTRANS_Y] + ch)
+            if (dx != 0f || dy != 0f) matrixZoom.postTranslate(dx, dy)
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            super.onLayout(changed, left, top, right, bottom)
+            if (changed || !fitted) resetToFit()
+        }
+
+        override fun setImageDrawable(drawable: android.graphics.drawable.Drawable?) {
+            super.setImageDrawable(drawable)
+            fitted = false
+            post { resetToFit() }
+        }
+
         override fun onTouchEvent(event: MotionEvent): Boolean {
             detector.onTouchEvent(event)
+            tapDetector.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    savedMatrix.set(matrixZoom)
+                    lastX = event.x
+                    lastY = event.y
+                    dragging = true
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> dragging = false
+                MotionEvent.ACTION_MOVE -> {
+                    if (dragging && !detector.isInProgress && curScale > fitScale * 1.01f) {
+                        matrixZoom.set(savedMatrix)
+                        matrixZoom.postTranslate(event.x - lastX, event.y - lastY)
+                        clampTranslation()
+                        imageMatrix = matrixZoom
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragging = false
+            }
             return true
         }
     }

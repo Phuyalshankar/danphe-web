@@ -42,5 +42,32 @@ class DanpheProApplication : Application() {
             } catch (_: Throwable) {}
             prevHandler?.uncaughtException(thread, throwable)
         }
+
+        // Optional Google FCM 0x0650 Push Transport bootstrap (compiled in only when google-services.json is present)
+        try {
+            val fcmCls = Class.forName("org.danphe.nativepro.app.DanpheFcmDoorbellService")
+            fcmCls.getMethod("bootstrap", android.content.Context::class.java).invoke(null, this)
+        } catch (_: Throwable) {}
+
+        // Start 0x0640/0x0641 TitanWakeService automatically when declared in manifest (build.wake=true)
+        try {
+            val wakeIntent = android.content.Intent(this, org.danphe.nativepro.services.TitanWakeService::class.java)
+            if (packageManager.resolveService(wakeIntent, 0) != null) {
+                org.danphe.nativepro.services.TitanWakeService.start(this)
+            }
+        } catch (_: Exception) {}
+
+        // First-launch Chinese OEM background wake setup guide (Google-free primary mode)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: android.app.Activity) {
+                org.danphe.nativepro.services.OemBatterySetupHelper.onActivityResumed(activity)
+            }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+            override fun onActivityStarted(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivityStopped(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) {}
+        })
     }
 }

@@ -141,7 +141,7 @@ Titan-Bus एक शक्तिशाली हार्डवेयर बस 
     <Button 
       text="क्यामेरा सुरु गर्नुहोस्" 
       tx="live" 
-      action="pulse" 
+      act="pulse" 
     />
   </VStack>
 </Danphe>

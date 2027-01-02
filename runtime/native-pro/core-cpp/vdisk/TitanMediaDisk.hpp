@@ -121,19 +121,37 @@ public:
     }
 
     /**
-     * Auto-names as <scope>/<type>-<globalId>-<tail>.<ext> (e.g. public/image-5-profile.jpg).
+     * Auto-names as <scope>/<ownerId>/<type>-<id>-<tail>.<ext> (e.g. public/094b7d18ac9563ae/image-5-profile.jpg)
+     * when ownerId is provided (collision-free across devices), falling back to <scope>/<type>-<id>-<tail>.<ext>.
      * Default scope is VIS_PRIVATE (fail-closed). Returns monotonic mediaId (>0).
      */
     uint32_t putWithTail(const std::string& mediaType, const std::string& rawTail, const std::string& ext,
                          const uint8_t* data, size_t len, uint8_t scope = VIS_PRIVATE,
-                         std::string* outFullName = nullptr) {
+                         std::string* outFullName = nullptr, const std::string& rawOwnerId = "",
+                         bool replaceExisting = false) {
         if (!data || len == 0) return 0;
         std::lock_guard<std::mutex> lock(m_mutex);
-        std::string safeType = sanitizeToken(mediaType.empty() ? "image" : mediaType);
-        std::string safeTail = sanitizeToken(rawTail.empty() ? "media" : rawTail);
-        std::string safeExt  = sanitizeToken(ext);
+        std::string safeType  = sanitizeToken(mediaType.empty() ? "image" : mediaType);
+        std::string safeTail  = sanitizeToken(rawTail.empty() ? "media" : rawTail);
+        std::string safeExt   = sanitizeToken(ext);
+        std::string safeOwner = rawOwnerId.empty() ? "" : sanitizeToken(rawOwnerId);
         uint32_t nextId = m_nextMediaId;
-        std::string fullName = std::string(scopePrefix(scope)) + "/" + safeType + "-" +
+        std::string ownerSeg = safeOwner.empty() ? "" : (safeOwner + "/");
+        if (replaceExisting && !safeOwner.empty()) {
+            std::string matchSeg = "/" + ownerSeg;
+            for (auto it = m_nameIndex.begin(); it != m_nameIndex.end(); ) {
+                if (it->second.tail == safeTail && it->first.find(matchSeg) != std::string::npos) {
+                    uint64_t oldRec = markDeletedAtOffset(it->second.offset);
+                    m_deadBytes += oldRec;
+                    if (m_activeBytes >= oldRec) m_activeBytes -= oldRec;
+                    m_idToName.erase(it->second.mediaId);
+                    it = m_nameIndex.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+        std::string fullName = std::string(scopePrefix(scope)) + "/" + ownerSeg + safeType + "-" +
                                std::to_string(nextId) + "-" + safeTail +
                                (safeExt.empty() ? "" : ("." + safeExt));
         uint32_t id = putBlobLocked(fullName, data, len, scope, safeTail);
@@ -231,13 +249,16 @@ public:
         return true;
     }
 
-    bool getLatestByTail(const std::string& rawTail, std::string& outName, uint32_t& outMediaId, int scopeFilter = -1) const {
+    bool getLatestByTail(const std::string& rawTail, std::string& outName, uint32_t& outMediaId,
+                         int scopeFilter = -1, const std::string& rawOwnerFilter = "") const {
         std::lock_guard<std::mutex> lock(m_mutex);
         std::string tail = sanitizeToken(rawTail);
+        std::string ownerSeg = rawOwnerFilter.empty() ? "" : ("/" + sanitizeToken(rawOwnerFilter) + "/");
         uint32_t bestId = 0;
         std::string bestName;
         for (const auto& kv : m_nameIndex) {
             if (kv.second.tail != tail) continue;
+            if (!ownerSeg.empty() && kv.first.find(ownerSeg) == std::string::npos) continue;
             if (scopeFilter >= 0 && flagsToScope(kv.second.flags) != static_cast<uint8_t>(scopeFilter)) continue;
             if (kv.second.mediaId > bestId) {
                 bestId = kv.second.mediaId;

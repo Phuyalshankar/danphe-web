@@ -37,6 +37,16 @@ object TitanBus {
     private val lastArrayValues = HashMap<Long, IntArray>()
     private val rxKeyTable = HashMap<String, MutableList<(String) -> Unit>>()
     private val lastKeyValues = HashMap<String, String>()
+    private val intObservers = java.util.concurrent.CopyOnWriteArrayList<(Int, Int, Int) -> Unit>()
+    private val stringObservers = java.util.concurrent.CopyOnWriteArrayList<(Int, Int, String) -> Unit>()
+
+    fun addIntObserver(observer: (reg: Int, slot: Int, value: Int) -> Unit) {
+        if (!intObservers.contains(observer)) intObservers.add(observer)
+    }
+
+    fun addStringObserver(observer: (reg: Int, slot: Int, value: String) -> Unit) {
+        if (!stringObservers.contains(observer)) stringObservers.add(observer)
+    }
 
     private fun key(reg: Int, slot: Int): Long =
         (reg.toLong() shl 16) or (slot.toLong() and 0xFFFFL)
@@ -242,6 +252,55 @@ object TitanBus {
         return if (index in arr.indices) arr[index] else 0
     }
 
+    fun newArray(reg: Int, slot: Int, bankName: String = "LogicVM") {
+        SisoRingTracer.record("ARR_NEW", reg, slot, "len=0", bankName)
+        deliverArray(reg, slot, IntArray(0))
+    }
+
+    fun pushArrayItem(reg: Int, slot: Int, value: Int, bankName: String = "LogicVM") {
+        val next = synchronized(rxArrayTable) {
+            val cur = lastArrayValues[key(reg, slot)] ?: IntArray(0)
+            val out = IntArray(cur.size + 1)
+            System.arraycopy(cur, 0, out, 0, cur.size)
+            out[cur.size] = value
+            out
+        }
+        SisoRingTracer.record("ARR_PUSH", reg, slot, "len=${next.size}", bankName)
+        deliverArray(reg, slot, next)
+    }
+
+    fun setArrayItem(reg: Int, slot: Int, index: Int, value: Int, bankName: String = "LogicVM") {
+        val next = synchronized(rxArrayTable) {
+            val cur = lastArrayValues[key(reg, slot)] ?: return@synchronized null
+            if (index !in cur.indices) return@synchronized null
+            val out = cur.copyOf()
+            out[index] = value
+            out
+        } ?: return
+        SisoRingTracer.record("ARR_SET", reg, slot, "[$index]=$value", bankName)
+        deliverArray(reg, slot, next)
+    }
+
+    fun deleteArrayItem(reg: Int, slot: Int, index: Int, bankName: String = "LogicVM") {
+        val next = synchronized(rxArrayTable) {
+            val cur = lastArrayValues[key(reg, slot)] ?: return@synchronized null
+            if (index !in cur.indices) return@synchronized null
+            val out = IntArray(cur.size - 1)
+            var dst = 0
+            for (i in cur.indices) {
+                if (i != index) out[dst++] = cur[i]
+            }
+            out
+        } ?: return
+        SisoRingTracer.record("ARR_DEL", reg, slot, "idx=$index,len=${next.size}", bankName)
+        deliverArray(reg, slot, next)
+    }
+
+    fun clearArray(reg: Int, slot: Int, bankName: String = "LogicVM") {
+        SisoRingTracer.record("ARR_CLEAR", reg, slot, "len=0", bankName)
+        deliverArray(reg, slot, IntArray(0))
+    }
+
     fun rxKeySticky(reg: Int, keyName: String, callback: (String) -> Unit): Subscription {
         val k = "$reg:${keyName.lowercase()}"
         val cached = synchronized(rxKeyTable) {
@@ -343,7 +402,11 @@ object TitanBus {
         val listeners = synchronized(rxIntTable) {
             lastIntValues[k] = value
             rxIntTable[k]?.toList()
-        } ?: return
+        }
+        for (obs in intObservers) {
+            try { obs.invoke(reg, slot, value) } catch (_: Throwable) {}
+        }
+        if (listeners == null) return
         for (listener in listeners) {
             try {
                 listener.fn.invoke(value)
@@ -358,7 +421,11 @@ object TitanBus {
         val listeners = synchronized(rxStringTable) {
             lastStringValues[k] = value
             rxStringTable[k]?.toList()
-        } ?: return
+        }
+        for (obs in stringObservers) {
+            try { obs.invoke(reg, slot, value) } catch (_: Throwable) {}
+        }
+        if (listeners == null) return
         for (listener in listeners) {
             try {
                 listener.fn.invoke(value)

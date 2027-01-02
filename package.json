@@ -17,7 +17,7 @@
   },
   "homepage": "https://github.com/Phuyalshankar/danphe-web#readme",
   "scripts": {
-    "test": "node test/test_danphe_native_pipeline.js && node --test test/test_dolp_inspect.js test/test_action_lowerer.js",
+    "test": "node test/test_danphe_native_pipeline.js && node --test test/test_dolp_inspect.js test/test_action_lowerer.js test/test_action_act_parity.js test/test_web_engine_act_parity.js",
     "typecheck": "tsc -p types/tsconfig.test.json",
     "dev": "node server.js 7080 7081",
     "start": "node server.js 7080 7081"

@@ -151,8 +151,8 @@ const contacts = reg([
 ## 5. `device:find`, `device:info`, `Owner` Mode & Web Admin Parity
 
 - **Zero magic numbers (`D:\telecom-test\pages\DevicesPage.jsx`):**
-  - `const discovered = reg('discovered { list }');` → `<button action="device:find" rx={discovered}>Scan</button>` + `<list rx={discovered}>` (bound to `TitanDeviceFinder.getDevice()`, `key:name` / `key:subtitle` / `key:status`).
-  - `const devInfo = reg('devInfo { id, ip, ispIp, model, phone, username, location, status }');` → `<button action="device:info" rx={devInfo}>Info</button>` (bound to `TitanDeviceManager.getDeviceInfo()`, slots `1,2,3,4,6,8`).
+  - `const discovered = reg('discovered { list }');` → `<button act="device:find" rx={discovered}>Scan</button>` + `<list rx={discovered}>` (bound to `TitanDeviceFinder.getDevice()`, `key:name` / `key:subtitle` / `key:status`).
+  - `const devInfo = reg('devInfo { id, ip, ispIp, model, phone, username, location, status }');` → `<button act="device:info" rx={devInfo}>Info</button>` (bound to `TitanDeviceManager.getDeviceInfo()`, slots `1,2,3,4,6,8`).
 - **Compiler fixes (`D:\danphe-web`):**
   - `TitanJSXCompiler.js` line 679: guards auto `props.page = String(sym.val)` with `sym.isRoute`, so non-route data fields (`devInfo.id`) never receive bogus `page:<reg>:0`.
   - `TitanBundler.js`: skips default `props.page` stamping for `isRxText` and `<list rx={...}>` nodes.

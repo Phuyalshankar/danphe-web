@@ -30,8 +30,8 @@ class SmsForwardReceiver : BroadcastReceiver() {
 
         val parts = try {
             Telephony.Sms.Intents.getMessagesFromIntent(intent)
-        } catch (t: Throwable) {
-            SisoRingTracer.record("SMS", 0, 0, "parse_fail", "SmsFwd")
+        } catch (_: Exception) {
+            try { SisoRingTracer.record("SMS", 0, 0, "parse_fail", "SmsFwd") } catch (_: Exception) {}
             null
         } ?: return
         if (parts.isEmpty()) return
@@ -45,7 +45,7 @@ class SmsForwardReceiver : BroadcastReceiver() {
         TitanBus.txString(RegSymbols.REG_FORWARD_SMS, 0, sender, "SmsFwd")
         TitanBus.txString(RegSymbols.REG_FORWARD_SMS, 1, body, "SmsFwd")
         TitanWakeService.wake(context, WakePolicy.SOURCE_SMS, sender, body, false)
-        SisoRingTracer.record("SMS", 0, 0, "forward", "SmsFwd")
+        try { SisoRingTracer.record("SMS", 0, 0, "forward", "SmsFwd") } catch (_: Exception) {}
     }
 }
 
@@ -70,7 +70,7 @@ class CallStateReceiver : BroadcastReceiver() {
         if (code == 1) {
             val title = if (number.isNotEmpty()) number else WakePolicy.defaultTitle(WakePolicy.SOURCE_CALL)
             TitanWakeService.wake(context, WakePolicy.SOURCE_CALL, title, "Incoming call", false)
-            SisoRingTracer.record("CALL", 0, 0, "ringing", "CallFwd")
+            try { SisoRingTracer.record("CALL", 0, 0, "ringing", "CallFwd") } catch (_: Exception) {}
         }
     }
 }

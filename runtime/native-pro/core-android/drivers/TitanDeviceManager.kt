@@ -25,27 +25,66 @@ object TitanDeviceManager {
     @Volatile var deviceId: String = "node_1"
     @Volatile var localIp: String = "0.0.0.0"
     @Volatile var model: String = "Android"
+    @Volatile var savedUsername: String = ""
+    @Volatile var savedAvatar: String = ""
+    @Volatile private var profSyncBound = false
 
     data class DeviceInfo(
         val id: String,
         val ip: String,
         val model: String,
         val username: String,
+        val location: String,
         val status: String
     )
 
     fun getDeviceInfo(context: Context, targetReg: Int = 0): DeviceInfo {
-        initialize(context.applicationContext ?: context)
-        val uname = "Terminal-$model"
-        val info = DeviceInfo(deviceId, localIp, model, uname, "ONLINE")
+        val appCtx = context.applicationContext ?: context
+        initialize(appCtx)
+        val uname = savedUsername.ifBlank { "Terminal-$model" }
+        val lat = TitanBus.getLastInt(RegSymbols.LOCATION, 1)
+        val lng = TitanBus.getLastInt(RegSymbols.LOCATION, 2)
+        val acc = TitanBus.getLastInt(RegSymbols.LOCATION, 5)
+        val loc = if (lat != 0 || lng != 0) String.format(java.util.Locale.US, "%.6f,%.6f (±%dm)", lat / 1_000_000.0, lng / 1_000_000.0, acc) else ""
+        val info = DeviceInfo(deviceId, localIp, model, uname, loc, "ONLINE")
         if (targetReg > 0 && targetReg != RegSymbols.REG_DEVICE_INFO) {
             TitanBus.txString(targetReg, 1, info.id)
             TitanBus.txString(targetReg, 2, info.ip)
             TitanBus.txString(targetReg, 3, info.ip)
             TitanBus.txString(targetReg, 4, info.model)
             TitanBus.txString(targetReg, 6, info.username)
+            TitanBus.txString(targetReg, 7, info.location.ifEmpty { "NO_GPS" })
             TitanBus.txString(targetReg, 8, info.status)
         }
+        // Sync parent `devices` row with exact canonical PK `_id = deviceId` + relational child `device_info` (FK: `deviceId`)
+        val safeId = info.id.replace("\\", "\\\\").replace("\"", "\\\"")
+        val safeModel = info.model.replace("\\", "\\\\").replace("\"", "\\\"")
+        val safeIp = info.ip.replace("\\", "\\\\").replace("\"", "\\\"")
+        TitanHotpatchReceiver.sendTitanCrud(
+            0x2A,
+            "devices",
+            "{\"_id\":\"$safeId\",\"deviceId\":\"$safeId\",\"name\":\"$safeModel\",\"ip\":\"$safeIp\",\"source\":\"SISO\",\"status\":\"ONLINE\"}"
+        )
+        // Send ONE single relational `device_info` frame (instead of 6 separate 0x2A spam frames)
+        val pk = "info_$safeId"
+        val locPart = if (info.location.isNotEmpty()) {
+            TitanBus.txString(RegSymbols.REG_DEVICE_INFO, 7, info.location)
+            val safeLoc = info.location.replace("\\", "\\\\").replace("\"", "\\\"")
+            ",\"location\":\"$safeLoc\""
+        } else ""
+        val userPart = if (savedUsername.isNotBlank()) {
+            val safeUser = savedUsername.replace("\\", "\\\\").replace("\"", "\\\"")
+            ",\"username\":\"$safeUser\""
+        } else ""
+        val avatarPart = if (savedAvatar.isNotBlank()) {
+            val safeAv = savedAvatar.replace("\\", "\\\\").replace("\"", "\\\"")
+            ",\"avatar\":\"$safeAv\""
+        } else ""
+        TitanHotpatchReceiver.sendTitanCrud(
+            0x2A,
+            "device_info",
+            "{\"_id\":\"$pk\",\"deviceId\":\"$safeId\",\"id\":\"$safeId\",\"ip\":\"$safeIp\",\"model\":\"$safeModel\",\"status\":\"ONLINE\"$locPart$userPart$avatarPart}"
+        )
         return info
     }
 
@@ -58,6 +97,7 @@ object TitanDeviceManager {
             localIp = resolveLocalIp()
 
             TitanCppDiskBridge.initDisk(appCtx)
+            TitanVdiskManager.ensureSyncLoopBound()
             val existingRaw = try { TitanCppDiskBridge.nativeGetKV(KEY_DEVICE_INFO) ?: "" } catch (_: Throwable) { "" }
 
             var savedPhone = ""
@@ -88,13 +128,25 @@ object TitanDeviceManager {
             val selfLine = "D|" + listOf(
                 androidId, localIp, savedIspIp, model, savedPhone, savedUser, savedLoc, "ONLINE"
             ).joinToString("|") { TitanSisoWire.escape(it) }
+            if (savedUser.isNotBlank() && savedUser != "Terminal-$model") {
+                savedUsername = savedUser
+            }
+            if (savedAvatar.isBlank()) {
+                savedAvatar = TitanVdiskManager.resolveLatestUriForOwner(appCtx, "profile", deviceId).orEmpty()
+                    .ifBlank { try { TitanCppDiskBridge.nativeGetKV("sys:ownAvatar")?.trim().orEmpty() } catch (_: Exception) { "" } }
+            }
+            if (savedAvatar.isNotBlank()) {
+                TitanBus.txString(RegSymbols.REG_PROFILE_VIEW_IMG, 0, savedAvatar)
+                TitanVdiskManager.notifyOwnTail("profile", savedAvatar)
+            }
+            bindProfileSyncRegister(appCtx)
 
             val finalSiso = (listOf(selfLine) + otherLines).joinToString("\n")
             try {
                 TitanCppDiskBridge.nativePutKV(KEY_DEVICE_INFO, finalSiso, RegSymbols.REG_DEVICE_INFO, 0, 0)
             } catch (_: Throwable) {}
 
-            // Publish 8 standard 0x00A0 SISO slots
+            // Publish 8 standard 0x00A0 SISO slots locally (wire sync happens once in getDeviceInfo())
             val reg = RegSymbols.REG_DEVICE_INFO
             TitanBus.txString(reg, 1, androidId)
             TitanBus.txString(reg, 2, localIp)
@@ -105,16 +157,54 @@ object TitanDeviceManager {
             if (savedLoc.isNotEmpty()) TitanBus.txString(reg, 7, savedLoc)
             TitanBus.txString(reg, 8, "ONLINE")
 
-            // Share self device info over SISO wire when connected
-            TitanHotpatchReceiver.sendSisoString(reg, 1, androidId)
-            TitanHotpatchReceiver.sendSisoString(reg, 2, localIp)
-            TitanHotpatchReceiver.sendSisoString(reg, 4, model)
-            TitanHotpatchReceiver.sendSisoString(reg, 6, savedUser)
-            TitanHotpatchReceiver.sendSisoString(reg, 8, "ONLINE")
-
             Log.i(TAG, "Device identity initialized: $androidId ($model @ $localIp)")
         } catch (t: Throwable) {
             Log.w(TAG, "Device identity init notice: ${t.message}")
+        }
+    }
+
+    /**
+     * Official REG_PROF_SYNC (0x0393) handler — 18_TITAN_DATAIO_DB_PLAN.md §4.
+     * Commits own REG_DEVICE_INFO (0x00A0) edits (`phone`=slot 5, `username`=slot 6)
+     * as one official titan-bus 'TB' + 0x2C frame and preserves `savedUsername`.
+     */
+    private fun bindProfileSyncRegister(appCtx: Context) {
+        if (profSyncBound) return
+        profSyncBound = true
+        val commitOwnProfile: (Int) -> Unit = { v ->
+            if (v > 0) {
+                val safeId = deviceId.replace("\\", "\\\\").replace("\"", "\\\"")
+                val newUser = (TitanBus.getLastString(RegSymbols.REG_DEVICE_INFO, 6) ?: "").trim()
+                val newPhone = (TitanBus.getLastString(RegSymbols.REG_DEVICE_INFO, 5) ?: "").trim()
+                val sb = StringBuilder(128)
+                sb.append("{\"_id\":\"info_").append(safeId).append("\",\"deviceId\":\"").append(safeId).append('"')
+                if (newUser.isNotEmpty()) {
+                    savedUsername = newUser
+                    val safeU = newUser.replace("\\", "\\\\").replace("\"", "\\\"")
+                    sb.append(",\"username\":\"").append(safeU).append('"')
+                }
+                val safeP = newPhone.replace("\\", "\\\\").replace("\"", "\\\"")
+                sb.append(",\"phone\":\"").append(safeP).append("\"}")
+                TitanHotpatchReceiver.sendTitanCrud(0x2C, "device_info", sb.toString())
+            }
+        }
+        TitanBus.rx(RegSymbols.REG_PROF_SYNC, 0, commitOwnProfile)
+        TitanBus.rx(RegSymbols.REG_PROF_SYNC, 1, commitOwnProfile)
+        TitanBus.rx(RegSymbols.REG_ROLE_IS_SELF, 1) { isSelf ->
+            if (isSelf == 1) {
+                val ownUri = savedAvatar.ifBlank { TitanVdiskManager.resolveLatestUriForOwner(appCtx, "profile", deviceId).orEmpty() }
+                if (ownUri.isNotBlank()) TitanBus.txString(RegSymbols.REG_PROFILE_VIEW_IMG, 0, ownUri)
+            }
+        }
+        TitanBus.rxString(RegSymbols.REG_ASSET_DISK, 1) { uri ->
+            val safeId = deviceId.replace("\\", "\\\\").replace("\"", "\\\"")
+            val isOwnAsset = safeId.isNotEmpty() && uri.startsWith("disk://") && uri.contains("-profile") && uri.contains("/$safeId/")
+            if (isOwnAsset) {
+                savedAvatar = uri
+                try { TitanCppDiskBridge.nativePutKV("sys:ownAvatar", uri, RegSymbols.REG_PROFILE_VIEW_IMG, 0, 0) } catch (_: Exception) {}
+                TitanBus.txString(RegSymbols.REG_PROFILE_VIEW_IMG, 0, uri)
+                getDeviceInfo(appCtx)
+            }
         }
     }
 

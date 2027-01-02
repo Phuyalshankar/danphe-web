@@ -5,8 +5,7 @@
   "main": "cli/index.js",
   "types": "types/index.d.ts",
   "bin": {
-    "danphe-pro": "bin/danphe-pro.js",
-    "danphe": "bin/danphe-pro.js"
+    "danphe-pro": "bin/danphe-pro.js"
   },
   "files": [
     "bin/",

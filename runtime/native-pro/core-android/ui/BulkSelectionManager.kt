@@ -219,6 +219,9 @@ object BulkSelectionManager {
      */
     fun canFlipOrMutate(): Boolean = crudRole >= RegSymbols.CRUD_ROLE_OWNER
 
+    private fun canMutateAdapter(adapter: TitanListAdapter?): Boolean =
+        canFlipOrMutate() || adapter?.collectionName == "sys_history" || (adapter?.collectionName?.startsWith("p2p_") == true)
+
     fun isAdmin(): Boolean = crudRole >= RegSymbols.CRUD_ROLE_ADMIN
 
     fun isAuthorizedForAction(action: String): Boolean {
@@ -445,7 +448,7 @@ object BulkSelectionManager {
     fun isViewSelected(view: View): Boolean = isSelectionMode && selectedViews.containsKey(view)
 
     fun onItemLongPressed(adapter: TitanListAdapter, listReg: Int, position: Int) {
-        if (!canFlipOrMutate() || position < 0 || isBusy) return
+        if (!canMutateAdapter(adapter) || position < 0 || isBusy) return
         if (activeTarget != null) {
             activeTarget?.bulkNotifyAll()
             activeTarget = null
@@ -581,7 +584,7 @@ object BulkSelectionManager {
     }
 
     private fun executeBulkDelete(context: Context) {
-        if (!canFlipOrMutate()) {
+        if (!canMutateAdapter(activeAdapter)) {
             Toast.makeText(context, "Owner Mode ON गर्नुहोस् (Delete unlock)", Toast.LENGTH_SHORT).show()
             exitSelectionMode()
             return

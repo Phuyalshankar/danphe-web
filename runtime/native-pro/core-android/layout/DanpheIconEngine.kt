@@ -32,6 +32,15 @@ object DanpheIconEngine {
 
     fun load(context: Context) {
         if (isLoaded) return
+        try {
+            context.assets.open("danphe_icons.bin").use { stream ->
+                val bytes = stream.readBytes()
+                if (bytes.isNotEmpty()) {
+                    parseBytes(bytes)
+                    return
+                }
+            }
+        } catch (_: Exception) {}
         org.danphe.nativepro.drivers.TitanAssetLoader.resolveBytesAsync(context, "danphe_icons.bin") { bytes ->
             if (bytes != null && bytes.isNotEmpty()) {
                 parseBytes(bytes)
@@ -84,6 +93,7 @@ object DanpheIconEngine {
                 val pathData = String(xmlBytes, Charsets.UTF_8).trim()
 
                 if (pathData.isNotEmpty()) {
+                    iconPathDataMap[entry.first.toString()] = pathData
                     iconPathDataMap[name] = pathData
                     iconPathDataMap[name.replace('_', '-')] = pathData
                     iconPathDataMap[name.replace('-', '_')] = pathData
@@ -164,7 +174,8 @@ object DanpheIconEngine {
             return createDrawableFromPath(input, tintColor, sizePx, strokePx)
         }
 
-        // 2. Binary Asset lookup from danphe_icons.bin
+        // 2. Binary Asset lookup from danphe_icons.bin (ensure loaded synchronously from APK assets)
+        if (!isLoaded) load(context)
         val cleanName = input.lowercase()
         val cacheKey = "$cleanName:$tintColor:$sizePx"
         val cached = drawableCache.get(cacheKey)

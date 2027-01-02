@@ -6,8 +6,11 @@ import android.util.Log
 import android.util.LruCache
 import android.widget.ImageView
 import java.io.InputStream
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -34,14 +37,28 @@ object NativeImageLoader {
     }
 
     private val executor: ExecutorService = Executors.newFixedThreadPool(4)
+    private val pendingDiskViews = ConcurrentHashMap<String, CopyOnWriteArrayList<WeakReference<ImageView>>>()
+
+    fun onDiskAssetReady(diskUri: String) {
+        val clean = diskUri.trim()
+        if (clean.isEmpty()) return
+        memoryCache.remove(clean)
+        val waiters = pendingDiskViews.remove(clean) ?: return
+        for (ref in waiters) {
+            val iv = ref.get() ?: continue
+            iv.post { load(iv, clean, null) }
+        }
+    }
 
     /**
      * Asynchronously loads an image from URL into the given ImageView.
      * Prevents race conditions using View Tag tracking.
      */
-    fun load(imageView: ImageView, urlStr: String) {
+    fun load(imageView: ImageView, urlStr: String, fallbackUrl: String? = null) {
         val cleanUrl = urlStr.trim()
+        val cleanFallback = fallbackUrl?.trim().orEmpty()
         if (cleanUrl.isEmpty()) {
+            if (cleanFallback.isNotEmpty()) load(imageView, cleanFallback, null)
             return
         }
 
@@ -62,7 +79,9 @@ object NativeImageLoader {
         // 2. Background Fetch (Local File -> C++ Disk -> Server -> HTTP)
         executor.execute {
             try {
-                val bytes = if (cleanUrl.startsWith("/") || cleanUrl.startsWith("file:", ignoreCase = true)) {
+                val bytes = if (cleanUrl.startsWith("content:", ignoreCase = true)) {
+                    imageView.context.contentResolver.openInputStream(android.net.Uri.parse(cleanUrl))?.use { it.readBytes() }
+                } else if ((cleanUrl.startsWith("/") && !cleanUrl.startsWith("/assets/")) || cleanUrl.startsWith("file:", ignoreCase = true)) {
                     val f = java.io.File(cleanUrl.removePrefix("file://"))
                     if (f.exists() && f.isFile) f.readBytes() else null
                 } else {
@@ -75,14 +94,27 @@ object NativeImageLoader {
                     memoryCache.put(cleanUrl, bitmap)
                     imageView.post {
                         if (imageView.tag == cleanUrl) {
-                            imageView.alpha = 0f
                             imageView.setImageBitmap(bitmap)
-                            imageView.animate().alpha(1f).setDuration(180).start()
+                            imageView.alpha = 1f
+                        }
+                    }
+                } else {
+                    if (cleanUrl.startsWith("disk://", ignoreCase = true)) {
+                        pendingDiskViews.getOrPut(cleanUrl) { CopyOnWriteArrayList() }.add(WeakReference(imageView))
+                    }
+                    if (cleanFallback.isNotEmpty() && cleanFallback != cleanUrl) {
+                        imageView.post {
+                            if (imageView.tag == cleanUrl) load(imageView, cleanFallback, null)
                         }
                     }
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Image load error for $cleanUrl: ${e.message}")
+                if (cleanFallback.isNotEmpty() && cleanFallback != cleanUrl) {
+                    imageView.post {
+                        if (imageView.tag == cleanUrl) load(imageView, cleanFallback, null)
+                    }
+                }
             }
         }
     }

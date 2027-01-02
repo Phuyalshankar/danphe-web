@@ -90,8 +90,11 @@ static inline void titan_udp_write_i32_be(uint8_t* b, int32_t v) {
 
 typedef struct TitanUdpContext TitanUdpContext;
 
-// Initialize UDP media lane (port 9093 by default)
+// Initialize UDP media lane (port 0 = ephemeral client port, >0 = bind specific port)
 TitanUdpContext* titan_udp_init(int port);
+
+// Set remote UDP relay/peer target (host IPv4 + port)
+int titan_udp_set_remote(TitanUdpContext* ctx, const char* host, int port);
 
 // Send raw audio/video packet
 int titan_udp_send(TitanUdpContext* ctx, const TitanUdpHeader* hdr, const void* payload, size_t len);

@@ -29,6 +29,7 @@ static jclass g_bridgeClass = nullptr;
 static jmethodID g_onSisoIntMethod = nullptr;
 static jmethodID g_onSisoStringMethod = nullptr;
 static jmethodID g_onSisoBytesMethod = nullptr;
+static jmethodID g_onUdpMediaMethod = nullptr;
 static std::string g_baseDir;
 static bool g_initialized = false;
 
@@ -147,6 +148,7 @@ Java_org_danphe_nativepro_drivers_TitanCppDiskBridge_nativeInit(
         g_onSisoIntMethod = env->GetStaticMethodID(g_bridgeClass, "onNativeSisoInt", "(III)V");
         g_onSisoStringMethod = env->GetStaticMethodID(g_bridgeClass, "onNativeSisoString", "(IILjava/lang/String;)V");
         g_onSisoBytesMethod = env->GetStaticMethodID(g_bridgeClass, "onNativeSisoBytes", "(IILjava/nio/ByteBuffer;)V");
+        g_onUdpMediaMethod = env->GetStaticMethodID(g_bridgeClass, "onNativeUdpMedia", "(IIII[B)V");
         if (env->ExceptionCheck()) env->ExceptionClear();
         env->DeleteLocalRef(cls);
     }
@@ -374,6 +376,7 @@ Java_org_danphe_nativepro_drivers_TitanCppDiskBridge_nativeBindSisoBridge(JNIEnv
         g_onSisoIntMethod = env->GetStaticMethodID(g_bridgeClass, "onNativeSisoInt", "(III)V");
         g_onSisoStringMethod = env->GetStaticMethodID(g_bridgeClass, "onNativeSisoString", "(IILjava/lang/String;)V");
         g_onSisoBytesMethod = env->GetStaticMethodID(g_bridgeClass, "onNativeSisoBytes", "(IILjava/nio/ByteBuffer;)V");
+        g_onUdpMediaMethod = env->GetStaticMethodID(g_bridgeClass, "onNativeUdpMedia", "(IIII[B)V");
         if (env->ExceptionCheck()) env->ExceptionClear();
         env->DeleteLocalRef(cls);
     }
@@ -530,16 +533,18 @@ Java_org_danphe_nativepro_drivers_TitanCppDiskBridge_nativeGetMediaIndexCounts(J
 
 JNIEXPORT jstring JNICALL
 Java_org_danphe_nativepro_drivers_TitanCppDiskBridge_nativePutMediaWithTail(
-    JNIEnv* env, jobject, jstring typeJ, jstring tailJ, jstring extJ, jbyteArray dataJ, jint scope) {
+    JNIEnv* env, jobject, jstring typeJ, jstring tailJ, jstring extJ, jbyteArray dataJ, jint scope, jstring ownerIdJ, jboolean replaceExisting) {
     if (!g_initialized || !dataJ) return nullptr;
     jsize len = env->GetArrayLength(dataJ);
     if (len <= 0) return nullptr;
     std::vector<uint8_t> buf(static_cast<size_t>(len));
     env->GetByteArrayRegion(dataJ, 0, len, reinterpret_cast<jbyte*>(buf.data()));
     std::string fullName;
+    std::string ownerId = ownerIdJ ? jstrToStd(env, ownerIdJ) : "";
     uint32_t id = g_mediaDisk.putWithTail(
         jstrToStd(env, typeJ), jstrToStd(env, tailJ), jstrToStd(env, extJ),
-        buf.data(), buf.size(), static_cast<uint8_t>(scope), &fullName
+        buf.data(), buf.size(), static_cast<uint8_t>(scope), &fullName, ownerId,
+        replaceExisting == JNI_TRUE
     );
     if (id == 0) return nullptr;
     publishVdiskIndexToDbAndSiso();
@@ -549,11 +554,12 @@ Java_org_danphe_nativepro_drivers_TitanCppDiskBridge_nativePutMediaWithTail(
 
 JNIEXPORT jstring JNICALL
 Java_org_danphe_nativepro_drivers_TitanCppDiskBridge_nativeGetLatestMediaByTail(
-    JNIEnv* env, jobject, jstring tailJ, jint scopeFilter) {
+    JNIEnv* env, jobject, jstring tailJ, jint scopeFilter, jstring ownerFilterJ) {
     if (!g_initialized || !tailJ) return nullptr;
     std::string name;
     uint32_t id = 0;
-    if (!g_mediaDisk.getLatestByTail(jstrToStd(env, tailJ), name, id, static_cast<int>(scopeFilter))) return nullptr;
+    std::string ownerFilter = ownerFilterJ ? jstrToStd(env, ownerFilterJ) : "";
+    if (!g_mediaDisk.getLatestByTail(jstrToStd(env, tailJ), name, id, static_cast<int>(scopeFilter), ownerFilter)) return nullptr;
     std::string out = std::to_string(id) + "|" + name;
     return env->NewStringUTF(out.c_str());
 }
@@ -689,20 +695,50 @@ static void onUnifiedString(uint16_t reg, uint8_t slot, const char* str, void*) 
     if (str) dispatchSisoStringToKotlin(reg, slot, std::string(str));
 }
 
+static void onUnifiedMedia(const TitanUdpHeader* hdr, const void* payload, size_t len, void*) {
+    if (!hdr || !g_jvm || !g_bridgeClass || !g_onUdpMediaMethod) return;
+    JNIEnv* env = nullptr;
+    bool attached = false;
+    if (g_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+        if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+        attached = true;
+    }
+    jbyteArray arr = env->NewByteArray(static_cast<jsize>(len));
+    if (arr) {
+        if (payload && len > 0) {
+            env->SetByteArrayRegion(arr, 0, static_cast<jsize>(len), reinterpret_cast<const jbyte*>(payload));
+        }
+        env->CallStaticVoidMethod(
+            g_bridgeClass, g_onUdpMediaMethod,
+            static_cast<jint>(hdr->packetType),
+            static_cast<jint>(hdr->senderId),
+            static_cast<jint>(hdr->targetId),
+            static_cast<jint>(hdr->codecId),
+            arr
+        );
+        env->DeleteLocalRef(arr);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (attached) g_jvm->DetachCurrentThread();
+}
+
 JNIEXPORT jboolean JNICALL
 Java_org_danphe_nativepro_drivers_TitanCppDiskBridge_nativeUnifiedBusInit(
-    JNIEnv* env, jobject, jstring hostJ, jint tcpPort, jint udpPort) {
+    JNIEnv* env, jobject, jstring hostJ, jint tcpPort, jstring udpHostJ, jint udpPort) {
     if (g_unifiedBus) {
         titan_bus_cleanup(g_unifiedBus);
         g_unifiedBus = nullptr;
     }
     std::string hostStr = hostJ ? jstrToStd(env, hostJ) : "";
+    std::string udpHostStr = udpHostJ ? jstrToStd(env, udpHostJ) : "";
     TitanBusConfig cfg{};
     cfg.tcp_host = hostStr.empty() ? nullptr : hostStr.c_str();
     cfg.tcp_port = tcpPort;
+    cfg.udp_host = udpHostStr.empty() ? nullptr : udpHostStr.c_str();
     cfg.udp_port = udpPort > 0 ? udpPort : TITAN_UDP_DEFAULT_PORT;
     cfg.on_int = onUnifiedInt;
     cfg.on_string = onUnifiedString;
+    cfg.on_media = onUnifiedMedia;
     g_unifiedBus = titan_bus_init(&cfg);
     if (!g_unifiedBus) return JNI_FALSE;
     titan_bus_start(g_unifiedBus, 0);
@@ -718,11 +754,11 @@ Java_org_danphe_nativepro_drivers_TitanCppDiskBridge_nativeUnifiedBusTxInt(
 
 JNIEXPORT jint JNICALL
 Java_org_danphe_nativepro_drivers_TitanCppDiskBridge_nativeUnifiedBusSendUdpMedia(
-    JNIEnv* env, jobject, jint packetType, jint senderId, jint targetId, jbyteArray payloadJ) {
-    if (!g_unifiedBus || !payloadJ) return -1;
-    jsize len = env->GetArrayLength(payloadJ);
+    JNIEnv* env, jobject, jint packetType, jint senderId, jint targetId, jint codecId, jbyteArray payloadJ) {
+    if (!g_unifiedBus) return -1;
+    jsize len = payloadJ ? env->GetArrayLength(payloadJ) : 0;
     std::vector<uint8_t> buf(static_cast<size_t>(len > 0 ? len : 0));
-    if (len > 0) {
+    if (payloadJ && len > 0) {
         env->GetByteArrayRegion(payloadJ, 0, len, reinterpret_cast<jbyte*>(buf.data()));
     }
     TitanUdpHeader hdr{};
@@ -731,6 +767,7 @@ Java_org_danphe_nativepro_drivers_TitanCppDiskBridge_nativeUnifiedBusSendUdpMedi
     hdr.packetType = static_cast<uint8_t>(packetType);
     hdr.senderId = senderId;
     hdr.targetId = targetId;
+    hdr.codecId = static_cast<uint8_t>(codecId);
     return titan_bus_send_udp_media(g_unifiedBus, &hdr, buf.empty() ? nullptr : buf.data(), buf.size());
 }
 

@@ -43,7 +43,11 @@ class TitanRelayDriver(private val context: Context) {
             shared ?: TitanRelayDriver(context.applicationContext ?: context).also { shared = it }
         }
 
+        private fun isLocalOnlyRegister(reg: Int): Boolean =
+            reg == 0x000A || reg in 0x0500..0x058F || reg in 0x0399..0x039B || reg in 0x0740..0x075F || reg in 0x8000..0x8FFF
+
         fun broadcastActive(reg: Int, value: Int): Boolean {
+            if (isLocalOnlyRegister(reg)) return false
             val inst = activeInstance ?: shared ?: return false
             if (inst.outputStream == null) return false
             txExecutor.execute { inst.sendSiso(reg, value) }
@@ -51,6 +55,7 @@ class TitanRelayDriver(private val context: Context) {
         }
 
         fun broadcastActiveSlot(reg: Int, slot: Int, value: Int): Boolean {
+            if (isLocalOnlyRegister(reg)) return false
             val inst = activeInstance ?: shared ?: return false
             if (inst.outputStream == null) return false
             txExecutor.execute { inst.sendSisoSlot(reg, slot, value) }
@@ -104,8 +109,10 @@ class TitanRelayDriver(private val context: Context) {
                             val reg = ((headerBuf[2].toInt() and 0xFF) shl 8) or (headerBuf[3].toInt() and 0xFF)
                             val value = ((headerBuf[4].toInt() and 0xFF) shl 8) or (headerBuf[5].toInt() and 0xFF)
 
-                            // Route directly into TitanBus register highway
-                            TitanBus.onReceiveInt(reg, 0, value)
+                            // Route directly into TitanBus register highway (block local UI & UDP-9093 media registers)
+                            if (!isLocalOnlyRegister(reg)) {
+                                TitanBus.onReceiveInt(reg, 0, value)
+                            }
                         }
                     }
                 } catch (_: Exception) {

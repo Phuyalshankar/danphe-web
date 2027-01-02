@@ -1,7 +1,8 @@
 'use strict';
 
 const assert = require('node:assert');
-const { TitanLogicCompiler, TitanCompiler, DolphinBinaryProtocol, pipeline } = require('../src/index');
+const { TitanLogicCompiler, pipeline } = require('../src/index');
+const DolpSign = require('../src/dolp/core-js/dolp/DolpSign');
 const DolpReader = require('../src/dolp/core-js/dolp/DolpReader');
 
 console.log('🧪 Testing Phase 1: TitanLogicCompiler (1..29), DrawVM & Generic Opcodes 0x58..0x5E...');
@@ -90,20 +91,20 @@ assert.ok(decoded.meta.some((m) => m.text.startsWith('draw:200x120|')), 'DrawVM 
 
 // 4. Signed & hardware-locked .dolp trailer verification
 const secret = 'danphe-hmac-test-secret-key';
-const signed = DolphinBinaryProtocol.signBundle(androidOut.bundleBuffer, secret, {
+const signed = DolpSign.signBundle(androidOut.bundleBuffer, secret, {
     tier: 1,
     expiryEpochSec: 4102444800,
     hardwareId: 'STEREO-UNIT-991'
 });
-const okRes = DolphinBinaryProtocol.verifySignedBundle(signed, secret, { deviceId: 'STEREO-UNIT-991', nowEpochSec: 1797170000 });
+const okRes = DolpSign.verifySignedBundle(signed, secret, { deviceId: 'STEREO-UNIT-991', nowEpochSec: 1797170000 });
 assert.strictEqual(okRes.valid, true, 'Signed bundle validates on matching device');
 assert.strictEqual(okRes.tier, 1);
-const badHw = DolphinBinaryProtocol.verifySignedBundle(signed, secret, { deviceId: 'WRONG-UNIT', nowEpochSec: 1797170000 });
+const badHw = DolpSign.verifySignedBundle(signed, secret, { deviceId: 'WRONG-UNIT', nowEpochSec: 1797170000 });
 assert.strictEqual(badHw.valid, false);
 assert.strictEqual(badHw.reason, 'HARDWARE_MISMATCH');
 const tampered = Buffer.from(signed);
 tampered[50] ^= 0xFF;
-const badSig = DolphinBinaryProtocol.verifySignedBundle(tampered, secret, { deviceId: 'STEREO-UNIT-991' });
+const badSig = DolpSign.verifySignedBundle(tampered, secret, { deviceId: 'STEREO-UNIT-991' });
 assert.strictEqual(badSig.valid, false);
 assert.strictEqual(badSig.reason, 'SIGNATURE_INVALID');
 const roundtripSigned = DolpReader.parseDolpFull(signed);

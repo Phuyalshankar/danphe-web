@@ -40,6 +40,17 @@ object HardwarePermissionGate {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             permissions.add(Manifest.permission.ACTIVITY_RECOGNITION)
         }
+        if (Build.VERSION.SDK_INT >= 33) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val hasWake = try {
+            val i = android.content.Intent(activity, org.danphe.nativepro.services.TitanWakeService::class.java)
+            activity.packageManager.resolveService(i, 0) != null
+        } catch (_: Exception) { false }
+        if (hasWake) {
+            permissions.add(Manifest.permission.RECEIVE_SMS)
+            permissions.add(Manifest.permission.READ_PHONE_STATE)
+        }
         val needed = permissions.filter {
             ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
         }

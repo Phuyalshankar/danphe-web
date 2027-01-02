@@ -28,8 +28,13 @@ class NotificationForwarder : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        TitanBus.tx(RegSymbols.REG_WAKE_STATUS, 1, 1, "NotifFwd")
-        SisoRingTracer.record("NOTIF", 0, 0, "listener_on", "NotifFwd")
+        TitanBus.tx(RegSymbols.REG_WAKE_STATUS, 5, 1, "NotifFwd")
+        try { SisoRingTracer.record("NOTIF", 0, 0, "listener_on", "NotifFwd") } catch (_: Exception) {}
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        TitanBus.tx(RegSymbols.REG_WAKE_STATUS, 5, 0, "NotifFwd")
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -58,7 +63,7 @@ class NotificationForwarder : NotificationListenerService() {
 
         val heading = if (title.isNotEmpty()) title else sbnValue.packageName
         TitanWakeService.wake(this, WakePolicy.SOURCE_NOTIF, heading, body, false)
-        SisoRingTracer.record("NOTIF", 0, 0, "forward", "NotifFwd")
+        try { SisoRingTracer.record("NOTIF", 0, 0, "forward", "NotifFwd") } catch (_: Exception) {}
     }
 
     private fun text(n: Notification, key: String): String {

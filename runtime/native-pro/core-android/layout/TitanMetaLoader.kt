@@ -46,7 +46,8 @@ data class ComponentMeta(
     val maxWidthDp: Int = 0,      // 0 = no limit
     val letterSpacingFixed: Int = 0, // x100, signed
     val lineHeightFixed: Int = 0,    // x100, 0 = default
-    val fxMode: Int = 0              // DolphinCSS FX mode (high nibble of gradDir byte 13)
+    val fxMode: Int = 0,             // DolphinCSS FX mode (high nibble of gradDir byte 13)
+    val maxLines: Int = 0            // 0 = unlimited, 1 = truncate/line-clamp-1, 2..15 = line-clamp-N (high nibble of textAlign byte 12)
 )
 
 object TitanMetaLoader {
@@ -104,7 +105,9 @@ object TitanMetaLoader {
                 val textShade = buf.get().toInt() and 0xFF
                 val fontSizeSp = buf.get().toInt() and 0xFF
                 val fontWeight = buf.get().toInt() and 0xFF
-                val textAlign = buf.get().toInt() and 0xFF
+                val rawTextAlign = buf.get().toInt() and 0xFF
+                val textAlign = rawTextAlign and 0x0F
+                val maxLines = (rawTextAlign ushr 4) and 0x0F
                 val rawGradDir = buf.get().toInt() and 0xFF
                 val gradDir = rawGradDir and 0x0F
                 val fxMode = (rawGradDir ushr 4) and 0x0F
@@ -184,7 +187,8 @@ object TitanMetaLoader {
                         maxWidthDp = maxWidthDp,
                         letterSpacingFixed = letterSpacingFixed,
                         lineHeightFixed = lineHeightFixed,
-                        fxMode = fxMode
+                        fxMode = fxMode,
+                        maxLines = maxLines
                     )
                 )
             }
@@ -300,8 +304,37 @@ object TitanMetaLoader {
 
     fun handleFormDbAction(context: Context, action: String, reg: Int, formSlotsByReg: Map<Int, Set<Int>>) {
         if (!TitanCppDiskBridge.isAvailable() || reg <= 0) return
+        val lower = action.lowercase()
+        if (lower.startsWith("db:add:")) {
+            val rest = action.substring(7)
+            val colon = rest.indexOf(':')
+            val listReg = if (colon > 0) rest.substring(0, colon).trim().toIntOrNull() ?: 0 else 0
+            if (listReg <= 0 || colon < 0 || colon + 1 >= rest.length) return
+            val keys = rest.substring(colon + 1).split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            if (keys.isEmpty()) return
+            val docId = "${System.currentTimeMillis()}"
+            val pairs = ArrayList<String>(keys.size + 1)
+            pairs.add("id\u001F$docId")
+            val jsonSb = StringBuilder(128).append("{\"_id\":\"").append(docId).append("\",\"id\":\"").append(docId).append('"')
+            var hasValue = false
+            for (i in keys.indices) {
+                val v = TitanBus.getLastString(reg, i + 1)?.trim() ?: ""
+                if (v.isNotEmpty()) hasValue = true
+                pairs.add("${keys[i]}\u001F$v")
+                jsonSb.append(",\"").append(TitanListCodec.escapeJson(keys[i])).append("\":\"").append(TitanListCodec.escapeJson(v)).append('"')
+            }
+            jsonSb.append('}')
+            if (!hasValue) return
+            if (TitanCppDiskBridge.nativeAppendRowFields(listReg, pairs.toTypedArray())) {
+                for (i in keys.indices) TitanBus.txString(reg, i + 1, "")
+                TitanListAdapter.refreshQueryViews("")
+                org.danphe.nativepro.bus.TitanHotpatchReceiver.sendTitanCrud(0x2A, "list_$listReg", jsonSb.toString())
+                Toast.makeText(context, "💾 नयाँ रेकर्ड सूचीमा थपियो", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         val slots = formSlotsByReg[reg] ?: setOf(1)
-        when (action.lowercase()) {
+        when (lower) {
             "db:save", "db:update" -> {
                 var savedCount = 0
                 for (slot in slots) {
@@ -386,7 +419,7 @@ object TitanMetaLoader {
                 ListTemplateMeta(
                     text = it.text, action = it.action, targetReg = it.targetReg, targetSlot = it.targetSlot,
                     textColorId = it.textColorId, textShade = it.textShade, fontSizeSp = it.fontSizeSp,
-                    fontWeight = it.fontWeight, textAlign = it.textAlign
+                    fontWeight = it.fontWeight, textAlign = it.textAlign, maxLines = it.maxLines
                 )
             })
             rem = rem - 1 + ch.childCount

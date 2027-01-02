@@ -28,18 +28,34 @@ class NotificationDriver(private val context: Context) {
         const val CHANNEL_ALERTS = 1
         const val CHANNEL_CALLS = 2
         const val CHANNEL_ALARM = 3
+        const val EXTRA_CLICK_REG = "danphe_click_reg"
+        const val EXTRA_CLICK_PAGE = "danphe_click_page"
+        private const val DEFAULT_ROUTE_REG = RegSymbols.REG_PRIMARY_ROUTE
+
+        fun applyLaunchRoute(intent: android.content.Intent?) {
+            if (intent == null) return
+            val page = intent.getIntExtra(EXTRA_CLICK_PAGE, -1)
+            if (page < 0) return
+            val reg = intent.getIntExtra(EXTRA_CLICK_REG, DEFAULT_ROUTE_REG)
+            intent.removeExtra(EXTRA_CLICK_PAGE)
+            intent.removeExtra(EXTRA_CLICK_REG)
+            if (reg > 0) TitanBus.tx(reg, 0, page)
+        }
     }
 
     private val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
     private var pendingTitle = "Danphe Telemetry Alert"
     private var pendingBody = "Hardware event received"
     private var pendingCategory = NotificationCompat.CATEGORY_MESSAGE
+    private var pendingClickPage = 0
+    private var pendingClickReg = 0
     private var activeChannelId = CHANNEL_ALERTS
 
     fun initialize() {
         ensureChannel(CHANNEL_ALERTS, "Danphe Alerts", NotificationManager.IMPORTANCE_HIGH, true)
         ensureChannel(CHANNEL_CALLS, "Incoming Calls", NotificationManager.IMPORTANCE_HIGH, true)
         ensureChannel(CHANNEL_ALARM, "Priority & Emergency Alerts", NotificationManager.IMPORTANCE_HIGH, true)
+        TitanPeerPolicy.initialize(context)
 
         TitanBus.rxStringTagged(RegSymbols.NOTIF_CONTENT, 0, BANK) { title ->
             if (title.isNotEmpty()) pendingTitle = title
@@ -57,6 +73,13 @@ class NotificationDriver(private val context: Context) {
             }
         }
 
+        TitanBus.rxTagged(RegSymbols.NOTIF_CONTENT, RegSymbols.NOTIF_SLOT_CLICK_PAGE, BANK) { page ->
+            pendingClickPage = if (page > 0) page else 0
+        }
+        TitanBus.rxTagged(RegSymbols.NOTIF_CONTENT, RegSymbols.NOTIF_SLOT_CLICK_REG, BANK) { reg ->
+            pendingClickReg = if (reg > 0) reg else 0
+        }
+
         // 0x0600: Channel Control
         TitanBus.rxTagged(RegSymbols.NOTIF_CHANNEL_CTRL, 0, BANK) { cmd ->
             if (cmd == 1) {
@@ -70,7 +93,13 @@ class NotificationDriver(private val context: Context) {
         // 0x0620: Post / Cancel Notification
         TitanBus.rxTagged(RegSymbols.NOTIF_POST, 0, BANK) { cmd ->
             when (cmd) {
-                1 -> postNotification(1001, activeChannelId, pendingTitle, pendingBody, pendingCategory)
+                1 -> {
+                    val p = pendingClickPage
+                    val r = pendingClickReg
+                    pendingClickPage = 0
+                    pendingClickReg = 0
+                    postNotification(1001, activeChannelId, pendingTitle, pendingBody, pendingCategory, p, r)
+                }
                 2 -> cancel(1001)
                 3 -> cancelAll()
             }
@@ -113,17 +142,32 @@ class NotificationDriver(private val context: Context) {
         chId: Int,
         title: String,
         body: String,
-        category: String = NotificationCompat.CATEGORY_MESSAGE
+        category: String = NotificationCompat.CATEGORY_MESSAGE,
+        clickPage: Int = 0,
+        clickReg: Int = 0
     ) {
         try {
+            val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            val pi = if (launch != null) {
+                launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                if (clickPage > 0) {
+                    launch.putExtra(EXTRA_CLICK_PAGE, clickPage)
+                    launch.putExtra(EXTRA_CLICK_REG, if (clickReg > 0) clickReg else DEFAULT_ROUTE_REG)
+                }
+                android.app.PendingIntent.getActivity(
+                    context, notifId * 100 + clickPage, launch,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+            } else null
             val builder = NotificationCompat.Builder(context, "danphe_ch_$chId")
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(org.danphe.nativepro.R.drawable.ic_danphe_launcher)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setCategory(category)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
+            if (pi != null) builder.setContentIntent(pi)
             nm?.notify(notifId, builder.build())
             SisoRingTracer.record("NOTIF", RegSymbols.NOTIF_POST, chId, title.take(24), BANK)
         } catch (t: Throwable) {

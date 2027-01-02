@@ -6,7 +6,6 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { serializeDolp } = require('../src/dolp/core-js/dolp/DolpWriter');
-const { DolphinBinaryProtocol } = require('../src/protocol/DolphinBinaryProtocol');
 const { cmdInspect } = require('../src/cli/commands/inspect');
 
 function captureInspectOutput(bundle) {
@@ -50,17 +49,27 @@ test('inspect reads canonical 0x0301 DOLP capsules', () => {
     assert.match(output, /Action: screen:open/);
 });
 
-test('inspect keeps reading legacy 0x0200 DOLP bundles during migration', () => {
-    const component = Buffer.alloc(24);
-    component[1] = 0x20;
-    const bundle = new DolphinBinaryProtocol().serialize({
-        screens: [{ name: 'Main', components: [component] }],
-        components: [component],
-        entry: 'Main'
-    });
+test('inspect rejects legacy 0x0200 bundles (legacy pipeline removed)', () => {
+    const bundle = Buffer.alloc(16);
+    bundle.write('DOLP', 0, 'ascii');
+    bundle.writeUInt16LE(0x0200, 4);
 
-    const output = captureInspectOutput(bundle);
-    assert.match(output, /Version:\s+2\.0/);
-    assert.match(output, /Screens:\s+1/);
-    assert.match(output, /Components:\s+1/);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'danphe-dolp-inspect-'));
+    const bundlePath = path.join(dir, 'legacy.dolp');
+    const errors = [];
+    const originalExit = process.exit;
+    const originalError = console.error;
+    let exitCode = null;
+    try {
+        fs.writeFileSync(bundlePath, bundle);
+        console.error = (...args) => errors.push(args.join(' '));
+        process.exit = (code) => { exitCode = code; throw new Error('__exit__'); };
+        assert.throws(() => cmdInspect(bundlePath), /__exit__/);
+    } finally {
+        process.exit = originalExit;
+        console.error = originalError;
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+    assert.strictEqual(exitCode, 1);
+    assert.match(errors.join('\n'), /Unsupported .* canonical 0x0300\/0x0301/);
 });

@@ -16,7 +16,7 @@ export default function App() {
 
       <div rx={route} page="login" className="glass p-5 rounded-2xl border max-w-md flex-col gap-3">
         <span className="text-lg font-black text-white">Storefront Sign In</span>
-        <schema-form id="ecom-login" rx={shop.status} nextReg={route} next="1" label="Sign In" action="post:/auth/login" fields="tenant:text:Store Code:shop1,username:text:Username:alice,password:password:Password" submit="Sign In" />
+        <schema-form id="ecom-login" rx={shop.status} nextReg={route} next="1" label="Sign In" act="post:/auth/login" fields="tenant:text:Store Code:shop1,username:text:Username:alice,password:password:Password" submit="Sign In" />
       </div>
 
       <div rx={route} page="catalog" className="flex-col gap-3">

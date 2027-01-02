@@ -28,6 +28,21 @@ class MediaViewBinder(private val context: Context) {
         val rxReg = if (meta != null && meta.targetReg > 0) meta.targetReg else header.regAddress
         val rxSlot = meta?.targetSlot ?: 0
 
+        if (rxReg == org.danphe.nativepro.drivers.RegSymbols.VIDEO_OUT) {
+            view.tag = "titan_live_surface"
+            view.background = null
+            view.requestLayout()
+            org.danphe.nativepro.drivers.MediaRingDriver.bindRemoteVideoView(view)
+            return
+        }
+        if (rxReg == org.danphe.nativepro.drivers.RegSymbols.VIDEO_IN) {
+            view.tag = "titan_live_surface"
+            view.background = null
+            view.requestLayout()
+            org.danphe.nativepro.drivers.MediaRingDriver.bindLocalPreviewView(view)
+            return
+        }
+
         val controller = MediaController(context)
         controller.setAnchorView(view)
         view.setMediaController(controller)
@@ -74,8 +89,9 @@ class MediaViewBinder(private val context: Context) {
     }
 
     fun bindImage(view: ImageView, meta: ComponentMeta?, header: ComponentHeader24) {
-        view.scaleType = ImageView.ScaleType.FIT_CENTER
-        view.adjustViewBounds = true
+        val isRound = header.radius >= 100
+        view.scaleType = if (isRound) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+        view.adjustViewBounds = !isRound
 
         val rxReg = if (meta != null && meta.targetReg > 0) meta.targetReg else header.regAddress
         val rxSlot = meta?.targetSlot ?: 0
@@ -95,21 +111,35 @@ class MediaViewBinder(private val context: Context) {
                 }
             }
             if (tail.isNotEmpty()) {
+                val isProfileViewer = (rxReg == org.danphe.nativepro.drivers.RegSymbols.REG_PROFILE_VIEW_IMG)
                 view.scaleType = ImageView.ScaleType.CENTER_CROP
-                // Hydrate latest from media.vdisk, falling back to dummy src if none exists
-                java.util.concurrent.Executors.newSingleThreadExecutor().execute {
-                    val latestUri = org.danphe.nativepro.drivers.TitanVdiskManager.resolveLatestUri(context, tail)
-                    val toLoad = latestUri ?: rawSrc
-                    if (toLoad.isNotEmpty()) {
-                        view.post { NativeImageLoader.load(view, toLoad) }
+                if (!isProfileViewer) {
+                    // Pure Disk -> SISO (0x0310): hydrate own media.vdisk directly, zero HTTP/KV hacks
+                    java.util.concurrent.Executors.newSingleThreadExecutor().execute {
+                        val latestUri = org.danphe.nativepro.drivers.TitanVdiskManager.resolveLatestUri(context, tail)
+                            ?: if (tail.equals("profile", true)) {
+                                org.danphe.nativepro.drivers.TitanDeviceManager.savedAvatar.ifBlank {
+                                    try { org.danphe.nativepro.drivers.TitanCppDiskBridge.nativeGetKV("sys:ownAvatar")?.trim().orEmpty() } catch (_: Exception) { "" }
+                                }.ifEmpty { null }
+                            } else null
+                        val toLoad = latestUri ?: rawSrc
+                        if (toLoad.isNotEmpty()) {
+                            view.post { NativeImageLoader.load(view, toLoad, rawSrc.ifEmpty { null }) }
+                        }
                     }
-                }
-                org.danphe.nativepro.drivers.TitanVdiskManager.onTailUpdated(tail) { _, diskUri ->
-                    view.post { NativeImageLoader.load(view, diskUri) }
+                    org.danphe.nativepro.drivers.TitanVdiskManager.onTailUpdated(tail) { _, diskUri ->
+                        view.post { NativeImageLoader.load(view, diskUri, rawSrc.ifEmpty { null }) }
+                    }
+                } else if (rawSrc.isNotEmpty()) {
+                    NativeImageLoader.load(view, rawSrc)
                 }
                 if (pickerEnabled) {
                     view.isClickable = true
                     view.setOnClickListener {
+                        if (isProfileViewer && TitanBus.getLastInt(org.danphe.nativepro.drivers.RegSymbols.REG_ROLE_IS_SELF, 0, 1) == 0) {
+                            android.widget.Toast.makeText(context, "Read-only peer profile", android.widget.Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
                         val actCtx = context as? android.app.Activity
                         if (actCtx != null) {
                             org.danphe.nativepro.drivers.TitanVdiskManager.openPicker(
@@ -121,14 +151,34 @@ class MediaViewBinder(private val context: Context) {
             }
         } else if (rawSrc.startsWith("http", ignoreCase = true) ||
             rawSrc.startsWith("disk://", ignoreCase = true) ||
+            rawSrc.startsWith("/assets/", ignoreCase = true) ||
             rawSrc.startsWith("assets/", ignoreCase = true)
         ) {
             NativeImageLoader.load(view, rawSrc)
+            if (!isRound) {
+                view.isClickable = true
+                view.setOnClickListener {
+                    val actCtx = context as? android.app.Activity ?: return@setOnClickListener
+                    GalleryFullscreenViewer.show(
+                        activity = actCtx,
+                        path = rawSrc,
+                        caption = "",
+                        loadImg = { target ->
+                            val d = view.drawable
+                            if (d != null) target.setImageDrawable(d)
+                            else NativeImageLoader.load(target, rawSrc)
+                        },
+                        onDownload = {},
+                        onDelete = {}
+                    )
+                }
+            }
         }
         if (rxReg > 0) {
             TitanBus.rxStringSticky(rxReg, rxSlot) { url ->
-                if (url.isNotEmpty()) {
-                    NativeImageLoader.load(view, url)
+                val toLoad = url.ifEmpty { rawSrc }
+                if (toLoad.isNotEmpty()) {
+                    NativeImageLoader.load(view, toLoad, rawSrc.ifEmpty { null })
                 }
             }
             if (meta != null && meta.action.startsWith("key:")) {

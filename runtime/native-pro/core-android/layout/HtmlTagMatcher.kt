@@ -41,7 +41,11 @@ object HtmlTagMatcher {
                 }
             }
             0x32 -> androidx.recyclerview.widget.RecyclerView(context).apply { // list (virtualized 100k+ cards)
-                layoutManager = androidx.recyclerview.widget.LinearLayoutManager(context)
+                layoutManager = androidx.recyclerview.widget.LinearLayoutManager(
+                    context,
+                    if (dir == 1) androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL else androidx.recyclerview.widget.LinearLayoutManager.VERTICAL,
+                    false
+                )
                 setHasFixedSize(false)
             }
 
@@ -136,7 +140,18 @@ object HtmlTagMatcher {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 adjustViewBounds = true
             }
-            0x31 -> android.widget.VideoView(context) // native video player
+            0x31 -> object : android.widget.VideoView(context) { // native video player + live hardware surface
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    if (tag == "titan_live_surface") {
+                        setMeasuredDimension(
+                            View.getDefaultSize(suggestedMinimumWidth, widthMeasureSpec),
+                            View.getDefaultSize(suggestedMinimumHeight, heightMeasureSpec)
+                        )
+                    } else {
+                        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                    }
+                }
+            }
             0x33, 0x34 -> org.danphe.nativepro.vector.ThorVGCanvasView(context) // Official C++ ThorVG canvas, svg
 
             // --- Dividers ---
@@ -183,8 +198,9 @@ object HtmlTagMatcher {
             }
             
             0x42 -> android.widget.SeekBar(context).apply { // range/slider
-                progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(59, 130, 246))
-                thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(59, 130, 246))
+                progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(16, 185, 129))
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(100, 116, 139))
+                thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(52, 211, 153))
             }
 
             0x43 -> EditText(context).apply { // input type="number"

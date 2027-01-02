@@ -19,7 +19,7 @@ struct TitanUdpContext {
 };
 
 TitanUdpContext* titan_udp_init(int port) {
-    if (port <= 0) port = TITAN_UDP_DEFAULT_PORT;
+    if (port < 0) port = TITAN_UDP_DEFAULT_PORT;
     
     TitanUdpContext* ctx = calloc(1, sizeof(TitanUdpContext));
     if (!ctx) return NULL;
@@ -29,10 +29,13 @@ TitanUdpContext* titan_udp_init(int port) {
         free(ctx);
         return NULL;
     }
+    int sockBuf = 2 * 1024 * 1024;
+    setsockopt(ctx->sockfd, SOL_SOCKET, SO_RCVBUF, &sockBuf, sizeof(sockBuf));
+    setsockopt(ctx->sockfd, SOL_SOCKET, SO_SNDBUF, &sockBuf, sizeof(sockBuf));
     
     ctx->local_addr.sin_family = AF_INET;
     ctx->local_addr.sin_addr.s_addr = INADDR_ANY;
-    ctx->local_addr.sin_port = htons(port);
+    ctx->local_addr.sin_port = htons((uint16_t)port);
     
     if (bind(ctx->sockfd, (struct sockaddr*)&ctx->local_addr, sizeof(ctx->local_addr)) < 0) {
         close(ctx->sockfd);
@@ -42,6 +45,17 @@ TitanUdpContext* titan_udp_init(int port) {
     
     ctx->port = port;
     return ctx;
+}
+
+int titan_udp_set_remote(TitanUdpContext* ctx, const char* host, int port) {
+    if (!ctx || !host || !host[0] || port <= 0) return -1;
+    memset(&ctx->remote_addr, 0, sizeof(ctx->remote_addr));
+    ctx->remote_addr.sin_family = AF_INET;
+    ctx->remote_addr.sin_port = htons((uint16_t)port);
+    if (inet_pton(AF_INET, host, &ctx->remote_addr.sin_addr) != 1) {
+        return -1;
+    }
+    return 0;
 }
 
 static void serialize_udp_header(uint8_t* buf, const TitanUdpHeader* hdr) {
@@ -67,11 +81,12 @@ static void deserialize_udp_header(TitanUdpHeader* hdr, const uint8_t* buf) {
 }
 
 int titan_udp_send(TitanUdpContext* ctx, const TitanUdpHeader* hdr, const void* payload, size_t len) {
-    if (!ctx || !hdr) return -1;
+    if (!ctx || !hdr || ctx->remote_addr.sin_port == 0) return -1;
     
-    // Build packet: [16B header] [payload]
+    // Build packet: [16B header] [payload] (stack fast-path for <=2048B audio frames)
     size_t total = TITAN_UDP_HEADER_SIZE + len;
-    uint8_t* packet = malloc(total);
+    uint8_t stackBuf[2048];
+    uint8_t* packet = (total <= sizeof(stackBuf)) ? stackBuf : (uint8_t*)malloc(total);
     if (!packet) return -1;
     
     serialize_udp_header(packet, hdr);
@@ -81,7 +96,7 @@ int titan_udp_send(TitanUdpContext* ctx, const TitanUdpHeader* hdr, const void* 
     
     ssize_t sent = sendto(ctx->sockfd, packet, total, 0,
                           (struct sockaddr*)&ctx->remote_addr, sizeof(ctx->remote_addr));
-    free(packet);
+    if (packet != stackBuf) free(packet);
     
     return sent > 0 ? (int)sent : -1;
 }
@@ -97,8 +112,10 @@ int titan_udp_recv(TitanUdpContext* ctx, TitanUdpHeader* hdr, void* payload, siz
                          (struct sockaddr*)&from_addr, &from_len);
     if (n < TITAN_UDP_HEADER_SIZE) return -1;
     
-    // Update remote address for future sends
-    memcpy(&ctx->remote_addr, &from_addr, sizeof(from_addr));
+    // Learn remote address only if not explicitly configured
+    if (ctx->remote_addr.sin_port == 0) {
+        memcpy(&ctx->remote_addr, &from_addr, sizeof(from_addr));
+    }
     
     // Parse header
     deserialize_udp_header(hdr, buffer);

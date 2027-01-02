@@ -55,29 +55,7 @@ function cmdInspect(filePath) {
             return;
         }
 
-        // Keep inspection of previously generated 0x0200 bundles during migration.
-        const { DolphinBinaryProtocol } = require('../../protocol/DolphinBinaryProtocol');
-        const protocol = new DolphinBinaryProtocol();
-        const parsed = protocol.deserialize(buf);
-
-        console.log('');
-        console.log('  🌊 DOLPHIN BUNDLE INSPECTOR');
-        console.log('  ═════════════════════════════════════════');
-        console.log(`  File:       ${path.basename(resolved)}`);
-        console.log(`  Size:       ${buf.length} bytes`);
-        console.log(`  Magic:      ${parsed.magic}`);
-        console.log(`  Version:    ${parsed.version}`);
-        console.log(`  Checksum:   ${parsed.checksumValid ? '✅ valid' : '❌ INVALID'}`);
-        console.log(`  Screens:    ${parsed.scrCount}`);
-        parsed.screens.forEach((s, i) => {
-            console.log(`    [${i}] "${s.name}"  compOff=${s.compOff}  compCnt=${s.compCnt}  data=${s.dataLen}B`);
-        });
-        console.log(`  Components: ${parsed.compCount}`);
-        parsed.components.forEach((c, i) => {
-            console.log(protocol.inspectComponent(c, i));
-        });
-        console.log('  ═════════════════════════════════════════');
-        console.log('');
+        throw new Error(`Unsupported .dolp version 0x${version.toString(16)}: only canonical 0x0300/0x0301 bundles are supported (legacy 0x0200 removed)`);
     } catch (err) {
         console.error(`❌  Parse error: ${err.message}`);
         process.exit(1);

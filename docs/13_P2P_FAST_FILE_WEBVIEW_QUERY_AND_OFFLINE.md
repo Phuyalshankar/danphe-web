@@ -13,7 +13,7 @@
 | `10` | `fileSend` | TX (Int `1..255`) | Pick & announce a local file/video on channel `p2p_ch<N>` over LAN TCP (`TitanFastFilePipe`, dynamic port fallback from `9097`) |
 | `11` | `filePct` | RX (Int `0..255`) | Analog transfer progress (`0x4200` per-item key `p_<id>`) |
 | `12` | `fileStatus` | RX (String) | Live speed / status label (per-item key `a_<id>`) |
-| `13` | `fileOpen` | TX (String `fileId`) | Tap item: Downloads, Cancels if active, or Opens `MediaStore` `content://` URI when ready (`action="mov:fileId->945:13"`) |
+| `13` | `fileOpen` | TX (String `fileId`) | Tap item: Downloads, Cancels if active, or Opens `MediaStore` `content://` URI when ready (`act="mov:fileId->945:13"`) |
 | `14` | `autoShareCh` | TX (Int `0`=`OFF`, `1..255`) | Opt-in auto-share of `0x0493:1` WebView downloads to `p2p_ch<N>` (`0` = private default) |
 | `15` | `fileCancel` | TX (String `fileId` / `"*"`) | Cancel active transfer by ID or `"*"` for all active transfers |
 | `16` | `fileAcceptMode` | TX (Int `0`/`1`) | `0` = direct download on tap (default), `1` = Accept/Decline consent dialog |
@@ -56,7 +56,7 @@
 | `0x0493` | `3` | `dlState` | RX | `0`=Idle, `1`=Downloading, `2`=Saved, `3`=Error |
 
 - **Download Interception:** Handles `http(s)://` (with per-hop 302 redirect cookies + JS `fetch` fallback), `data:`, `blob:` / sandboxed `blob:null/` (`URL.createObjectURL` cache + rendered `<img>` fallback), `<a download>`, `window.open`, and image long-press.
-- **Action Wire (`url:https://...`):** Standalone `action="url:https://..."` or piped `action="bus:10:0:2|mov:body->1169:2|url:https://..."` dispatches `0x0491:0` first so `0x0491:2` buffers cleanly for the target page.
+- **Action Wire (`url:https://...`):** Standalone `act="url:https://..."` or piped `act="bus:10:0:2|mov:body->1169:2|url:https://..."` dispatches `0x0491:0` first so `0x0491:2` buffers cleanly for the target page.
 
 ---
 
@@ -66,7 +66,7 @@
   - `0x0382` / `0x00E7` (`search`): substring match (`"query"` or `"collection|query"`)
   - `0x0404` / `0x00E8` (`filter`): key/value match (`"key=val"` or `"collection|key=val"`)
   - `0x0405` / `0x00E9` (`sort`): `0`=ASC, `1`=DESC, or `"field:asc"` / `"field:desc"`
-- **Form -> `<list>` Append:** `action="db:add:<listReg>:<k1,k2,...>"` reads form slots `1..N`, appends to C++ WAL (`nativeAppendRowFields`), clears form slots, refreshes `<list>`, and emits `'TB' 0x2A` to `:9091`.
+- **Form -> `<list>` Append:** `act="db:add:<listReg>:<k1,k2,...>"` reads form slots `1..N`, appends to C++ WAL (`nativeAppendRowFields`), clears form slots, refreshes `<list>`, and emits `'TB' 0x2A` to `:9091`.
 - **Compiler Standalone `slot="N"`:** `TitanJSXCompiler.js` now honors numeric `slot="N"` on raw hex `tx`/`rx` bindings even outside `<card>` containers.
 
 ---

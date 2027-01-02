@@ -31,6 +31,7 @@ class IntentDriver(private val context: Context) {
         const val REQ_VIDEO_CAPTURE = 9103
         const val REQ_CONTACT_PICKER = 9104
         const val REQ_DOC_TREE = 9105
+        const val REQ_FILE_PICKER_ZERO_COPY = 9106
 
         @Volatile private var bound = false
         @Volatile private var activityRef: WeakReference<Activity>? = null
@@ -70,7 +71,14 @@ class IntentDriver(private val context: Context) {
     private fun bindUserActions(appCtx: Context) {
         // 1. ACTION_VIEW: URL or File (0x0180 Slot 1)
         TitanBus.rxString(RegSymbols.INTENT_USER_ACTIONS, 1) { uriStr ->
-            if (uriStr.isNotEmpty()) startSafe(appCtx, Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)))
+            if (uriStr.isNotEmpty()) {
+                val u = Uri.parse(uriStr)
+                val i = Intent(Intent.ACTION_VIEW).apply {
+                    if (u.scheme == "content") setDataAndType(u, appCtx.contentResolver.getType(u) ?: "*/*") else data = u
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startSafe(appCtx, i)
+            }
         }
         // 2. ACTION_SEND: Share Sheet (0x0180 Slot 2)
         TitanBus.rxString(RegSymbols.INTENT_USER_ACTIONS, 2) { textStr ->
@@ -174,6 +182,17 @@ class IntentDriver(private val context: Context) {
                 }
             }
             startForResultSafe(intent, REQ_FILE_PICKER)
+        }
+        // 9. Zero-Copy SAF Picker (0x0181 Slot 9 -> publishes raw content:// URI on 0x0181:9)
+        TitanBus.rxString(RegSymbols.INTENT_MEDIA_PICKER, 9) { mimeType ->
+            if (mimeType.isEmpty() || mimeType.startsWith("content:") || mimeType.startsWith("file:")) return@rxString
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                type = mimeType
+                addCategory(Intent.CATEGORY_OPENABLE)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }
+            startForResultSafe(intent, REQ_FILE_PICKER_ZERO_COPY)
         }
     }
 }

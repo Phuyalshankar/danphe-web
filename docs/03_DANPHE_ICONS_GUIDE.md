@@ -53,7 +53,7 @@ Alternatively, you can provide the icon name directly as a property:
 ### 2.3 Inside Navigation Drawer Menu Items
 For rich navigation menu rows, use a clickable `div` with an icon badge:
 ```jsx
-<div action="nav:AdminDashboard" className="w-full p-3 rounded-2xl bg-slate-900 border border-slate-800 flex flex-row items-center justify-between cursor-pointer">
+<div act="nav:AdminDashboard" className="w-full p-3 rounded-2xl bg-slate-900 border border-slate-800 flex flex-row items-center justify-between cursor-pointer">
   <div className="flex flex-row items-center gap-3">
     <div className="w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center">
       <icon name="home_dashboard" className="w-4 h-4 text-cyan-300" />

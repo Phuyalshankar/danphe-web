@@ -84,6 +84,14 @@ function loadConfig(startDir) {
     const dashProjRaw = typeof user.dashboardProjection === 'string' ? user.dashboardProjection.trim()
         : (typeof build.dashboardProjection === 'string' ? build.dashboardProjection.trim() : '');
     const dashboardProjection = dashProjRaw ? path.resolve(projectDir, dashProjRaw) : '';
+    const iconRaw = typeof user.icon === 'string' ? user.icon.trim() : '';
+    const icon = iconRaw ? path.resolve(projectDir, iconRaw) : '';
+    const splashObj = (user.splash && typeof user.splash === 'object') ? user.splash : {};
+    const splashBg = (typeof splashObj.background === 'string' && splashObj.background.trim().startsWith('#'))
+        ? splashObj.background.trim() : '#0F172A';
+    const splashLogoRaw = typeof splashObj.logo === 'string' ? splashObj.logo.trim() : '';
+    const splashLogo = splashLogoRaw ? path.resolve(projectDir, splashLogoRaw) : '';
+    const splash = { background: splashBg, logo: splashLogo };
 
     return {
         projectDir,
@@ -102,6 +110,8 @@ function loadConfig(startDir) {
         sisoTcpEnabled,
         hardwarePermissionsBoot,
         dashboardProjection,
+        icon,
+        splash,
         rightRail,
         dev,
         build,

@@ -49,6 +49,14 @@ class StorageDriver(private val context: Context) {
     private val prefs by lazy { context.getSharedPreferences("danphe_kv_fallback", Context.MODE_PRIVATE) }
 
     fun initialize() {
+        TitanHistoryDriver.initialize()
+        TitanClockDriver.initialize()
+        TitanRelLinkDriver.initialize(context)
+        // Optional modular External Display pack (packs/titan-display/, 0 bytes when -Pdisplay=false)
+        try {
+            val cls = Class.forName("org.danphe.nativepro.display.TitanExtDisplayDriver")
+            cls.getMethod("initialize", Context::class.java).invoke(null, context)
+        } catch (_: Throwable) {}
         // Pure SISO: never block or load C++ eagerly at boot; lazily attach on first storage op.
         TitanBus.rxString(REG_STORAGE_KEY, 2) { currentKey = it }
         TitanBus.rxString(REG_STORAGE_VAL, 3) { currentVal = it }

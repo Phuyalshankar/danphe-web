@@ -31,6 +31,8 @@ object TitanDeviceFinder {
     private const val SERVICE_TYPE = "_danphe._tcp."
     private const val KEY_PEERS = "sys:peers"
     private const val KEY_QR_HOSTS = "sys:qr_hosts"
+    private const val KEY_ACTIVE_URL = "sys:active_dev_url"
+    private const val KEY_ACTIVE_ID = "sys:active_dev_id"
 
     data class DiscoveredDevice(
         val id: String,
@@ -68,6 +70,34 @@ object TitanDeviceFinder {
             }
         }
         startNsd(appCtx, selfId, tcpPort)
+        if (TitanCppDiskBridge.isAvailable()) {
+            val savedUrl = try { TitanCppDiskBridge.nativeGetKV(KEY_ACTIVE_URL)?.trim().orEmpty() } catch (_: Throwable) { "" }
+            if (savedUrl.startsWith("http://") || savedUrl.startsWith("https://")) {
+                TitanBus.txString(RegSymbols.REG_DEV_DEVICES, 1, savedUrl)
+                TitanBus.txString(RegSymbols.REG_WEBVIEW_URL, 0, savedUrl)
+            }
+        }
+        getDevice(appCtx)
+    }
+
+    fun setActiveDeviceUrl(url: String, deviceId: String = "") {
+        val clean = url.trim().trimEnd('/')
+        if (!clean.startsWith("http://") && !clean.startsWith("https://")) return
+        if (TitanCppDiskBridge.isAvailable()) {
+            try {
+                TitanCppDiskBridge.nativePutKV(KEY_ACTIVE_URL, clean, RegSymbols.REG_DEV_DEVICES, 1, 0)
+                if (deviceId.isNotBlank()) {
+                    TitanCppDiskBridge.nativePutKV(KEY_ACTIVE_ID, deviceId.trim(), RegSymbols.REG_DEV_DEVICES, 1, 0)
+                }
+            } catch (_: Throwable) {}
+        }
+        TitanBus.txString(RegSymbols.REG_DEV_DEVICES, 1, clean)
+        TitanBus.txString(RegSymbols.REG_WEBVIEW_URL, 0, clean)
+    }
+
+    private fun formatBaseUrl(d: DiscoveredDevice): String {
+        if (d.ip.isBlank() || d.source == "SERIAL") return ""
+        return if (d.tcpPort <= 0 || d.tcpPort == 80) "http://${d.ip}" else "http://${d.ip}:${d.tcpPort}"
     }
 
     fun getDevice(
@@ -91,8 +121,35 @@ object TitanDeviceFinder {
 
             val list = peers.values.sortedBy { it.name }
             persistPeers(list)
+            for (d in list) {
+                val canonicalId = d.id
+                    .removePrefix("danphe-")
+                    .replace(Regex("\\s*\\(\\d+\\)$"), "")
+                    .trim()
+                    .ifBlank { d.id }
+                val safeId = canonicalId.replace("\\", "\\\\").replace("\"", "\\\"")
+                val safeName = d.name.replace("\\", "\\\\").replace("\"", "\\\"")
+                val safeIp = d.ip.replace("\\", "\\\\").replace("\"", "\\\"")
+                val safeSrc = d.source.replace("\\", "\\\\").replace("\"", "\\\"")
+                val dataJson = "{\"_id\":\"$safeId\",\"deviceId\":\"$safeId\",\"name\":\"$safeName\",\"ip\":\"$safeIp\",\"source\":\"$safeSrc\",\"status\":\"ONLINE\"}"
+                org.danphe.nativepro.bus.TitanHotpatchReceiver.sendTitanCrud(0x2A, "devices", dataJson)
+            }
             if (targetListReg > 0) {
                 populateListRows(targetListReg, list)
+            }
+            val curActiveUrl = TitanBus.getLastString(RegSymbols.REG_DEV_DEVICES, 1)?.trim().orEmpty()
+            val curActiveId = if (TitanCppDiskBridge.isAvailable()) {
+                try { TitanCppDiskBridge.nativeGetKV(KEY_ACTIVE_ID)?.trim().orEmpty() } catch (_: Throwable) { "" }
+            } else ""
+            val primary = list.firstOrNull { curActiveId.isNotEmpty() && it.id == curActiveId && it.source != "SERIAL" }
+                ?: list.firstOrNull { it.source == "UDP" && it.tcpPort == 80 }
+                ?: list.firstOrNull { it.source == "UDP" }
+                ?: list.firstOrNull { it.source == "QR-HTTP" }
+            if (primary != null) {
+                val baseUrl = formatBaseUrl(primary)
+                if (baseUrl.isNotEmpty() && (curActiveUrl.isEmpty() || baseUrl != curActiveUrl)) {
+                    setActiveDeviceUrl(baseUrl, primary.id)
+                }
             }
             TitanBus.tx(RegSymbols.REG_DEV_DEVICES, 0, list.size)
             onResult?.invoke(list)
@@ -125,16 +182,52 @@ object TitanDeviceFinder {
 
     fun registerQrEndpoint(urlOrHost: String) {
         val clean = urlOrHost.trim()
-        if (clean.isEmpty() || !TitanCppDiskBridge.isAvailable()) return
-        val existing = try { TitanCppDiskBridge.nativeGetKV(KEY_QR_HOSTS) ?: "" } catch (_: Throwable) { "" }
-        val set = LinkedHashSet<String>()
-        for (line in existing.split('\n')) {
-            val t = line.trim()
-            if (t.isNotEmpty()) set.add(t)
+        if (clean.isEmpty()) return
+        if (TitanCppDiskBridge.isAvailable()) {
+            val existing = try { TitanCppDiskBridge.nativeGetKV(KEY_QR_HOSTS) ?: "" } catch (_: Throwable) { "" }
+            val set = LinkedHashSet<String>()
+            for (line in existing.split('\n')) {
+                val t = line.trim()
+                if (t.isNotEmpty()) set.add(t)
+            }
+            set.add(clean)
+            try {
+                TitanCppDiskBridge.nativePutKV(KEY_QR_HOSTS, set.joinToString("\n"), RegSymbols.REG_DEV_DEVICES, 0, 0)
+            } catch (_: Throwable) {}
         }
-        set.add(clean)
+        emitQrDeviceRow(clean)
+    }
+
+    private fun emitQrDeviceRow(raw: String) {
         try {
-            TitanCppDiskBridge.nativePutKV(KEY_QR_HOSTS, set.joinToString("\n"), RegSymbols.REG_DEV_DEVICES, 0, 0)
+            var host = ""
+            var label = raw
+            if (raw.startsWith("http://") || raw.startsWith("https://")) {
+                try {
+                    val u = URL(raw)
+                    host = u.host ?: ""
+                    val q = u.query ?: ""
+                    for (pair in q.split('&')) {
+                        val eq = pair.indexOf('=')
+                        if (eq > 0) {
+                            val k = pair.substring(0, eq).lowercase(java.util.Locale.US)
+                            val v = pair.substring(eq + 1).trim()
+                            if ((k == "model" || k == "name" || k == "label") && v.isNotEmpty()) {
+                                label = java.net.URLDecoder.decode(v, "UTF-8")
+                                break
+                            }
+                        }
+                    }
+                    if (label == raw && host.isNotEmpty()) label = host
+                } catch (_: Throwable) {}
+            }
+            val safeId = "qr_" + (raw.hashCode() and 0x7FFFFFFF).toString(16)
+            val esc = { s: String -> s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ") }
+            val payload = "{\"col\":\"qr_devices\",\"data\":{" +
+                "\"_id\":\"$safeId\",\"id\":\"$safeId\",\"deviceId\":\"$safeId\"," +
+                "\"username\":\"${esc(label)}\",\"model\":\"${esc(label)}\"," +
+                "\"ip\":\"${esc(host)}\",\"endpoint\":\"${esc(raw)}\",\"status\":\"PAIRED\"}}"
+            org.danphe.nativepro.layout.TitanListAdapter.onTitanCrudFrame(0x2A, payload, false)
         } catch (_: Throwable) {}
     }
 

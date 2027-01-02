@@ -38,6 +38,7 @@ object TelecomPackLoader {
                                 args[0] as Int,
                                 args[1] as Int,
                                 args[2] as Int,
+                                0x03,
                                 args[3] as ByteArray
                             )
                         } else -1

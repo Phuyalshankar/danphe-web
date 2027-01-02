@@ -35,7 +35,7 @@ To place an icon anywhere in a layout:
 ```
 
 ### 2.2 Inside Interactive Buttons
-When placed inside a `<button>`, `TitanCompiler` extracts the icon name and binds it to the button's native compound drawable:
+When placed inside a `<button>`, the canonical compiler (`TitanJSXCompiler`) extracts the icon name and binds it to the button's native compound drawable:
 ```jsx
 <button tx={SYS_ROUTE} txValue={0} className="px-3 py-1.5 rounded-xl ...">
   <icon name="bell" className="w-4 h-4 text-cyan-300" />

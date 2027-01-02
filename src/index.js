@@ -10,10 +10,8 @@
 const DanpheNativePipeline = require('./DanpheNativePipeline');
 const DolphinWebEngine = require('./web/DolphinWebEngine');
 const SharedJsxCompiler = require('./web/SharedJsxCompiler');
-const TitanCompiler = require('./compiler/TitanCompiler');
 const TitanLvglCompiler = require('./compiler/TitanLvglCompiler');
 const TitanLogicCompiler = require('./compiler/TitanLogicCompiler');
-const { DolphinBinaryProtocol } = require('./protocol/DolphinBinaryProtocol');
 
 // Standalone Core & Register Sheets
 const fs = require('fs');
@@ -101,10 +99,8 @@ const { REGISTERS, REG_NAMES, parseDolphinRegisters, resolveRegister } = require
 module.exports = {
   DanpheNativePipeline,
   DolphinWebEngine,
-  TitanCompiler,
   TitanLvglCompiler,
   TitanLogicCompiler,
-  DolphinBinaryProtocol,
   SharedJsxCompiler,
   pipeline: new DanpheNativePipeline(),
 

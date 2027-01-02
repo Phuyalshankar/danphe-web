@@ -14,13 +14,14 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import org.danphe.nativepro.R
 import org.danphe.nativepro.bus.SisoRingTracer
 import org.danphe.nativepro.bus.TitanBus
 import org.danphe.nativepro.bus.TitanSisoWire
 import org.danphe.nativepro.drivers.RegSymbols
 import org.danphe.nativepro.drivers.TitanRelayDriver
 import org.danphe.nativepro.ui.WakeScreenActivity
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * TitanWakeService.kt
@@ -64,16 +65,19 @@ class TitanWakeService : Service() {
         const val EXTRA_WIRE = "wire"
         const val EXTRA_TOKEN = "token"
 
-        private val bound = AtomicBoolean(false)
+        private fun trace(tag: String) {
+            try { SisoRingTracer.record("WAKE", 0, 0, tag, BANK) } catch (_: Exception) {}
+        }
 
         fun dispatchFcmToken(context: Context, token: String) {
             val clean = token.trim()
             if (clean.isEmpty()) return
             try {
                 java.io.File(context.filesDir, "fcm_token.txt").writeText(clean)
-            } catch (_: Throwable) {}
+            } catch (_: Exception) {}
             TitanBus.txKey(0, "fcm.token", clean)
-            TitanBus.txString(RegSymbols.REG_WAKE_STATUS, 5, clean)
+            TitanBus.txString(RegSymbols.NOTIF_FCM_TOKEN, 0, clean)
+            TitanBus.tx(RegSymbols.NOTIF_FCM_TOKEN, 1, 1)
         }
 
         fun dispatchSisoWire(
@@ -104,6 +108,13 @@ class TitanWakeService : Service() {
             }
         }
 
+        fun startIfDeclared(context: Context) {
+            try {
+                val i = Intent(context, TitanWakeService::class.java)
+                if (context.packageManager.resolveService(i, 0) != null) start(context)
+            } catch (_: Exception) {}
+        }
+
         fun start(context: Context) {
             val i = Intent(context, TitanWakeService::class.java).setAction(ACTION_START)
             try {
@@ -112,9 +123,9 @@ class TitanWakeService : Service() {
                 } else {
                     context.startService(i)
                 }
-            } catch (t: Throwable) {
-                SisoRingTracer.record("WAKE", 0, 0, "start_fail", BANK)
-                Log.e(TAG, "start failed: ${t.message}")
+            } catch (e: Exception) {
+                trace("start_fail")
+                Log.e(TAG, "start failed: ${e.message}")
             }
         }
 
@@ -131,14 +142,17 @@ class TitanWakeService : Service() {
                 } else {
                     context.startService(i)
                 }
-            } catch (t: Throwable) {
-                SisoRingTracer.record("WAKE", 0, 0, "wake_fail", BANK)
-                Log.e(TAG, "wake failed: ${t.message}")
+            } catch (e: Exception) {
+                trace("wake_fail")
+                Log.e(TAG, "wake failed: ${e.message}")
             }
         }
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val powerManager by lazy { getSystemService(Context.POWER_SERVICE) as? PowerManager }
+    private val keyguardManager by lazy { getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager }
+    private val notifManager by lazy { getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager }
     private var screenLock: PowerManager.WakeLock? = null
     private var cpuLock: PowerManager.WakeLock? = null
 
@@ -147,19 +161,18 @@ class TitanWakeService : Service() {
     @Volatile private var lastBody = ""
     @Volatile private var running = false
     private var wakeCount = 0
+    private val subs = ArrayList<TitanBus.Subscription>(3)
 
     override fun onCreate() {
         super.onCreate()
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        if (nm != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ONGOING, "Danphe wake agent", NotificationManager.IMPORTANCE_LOW)
-                )
-                nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_WAKE, "Danphe wake alerts", NotificationManager.IMPORTANCE_HIGH)
-                )
-            }
+        val nm = notifManager
+        if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ONGOING, "Danphe wake agent", NotificationManager.IMPORTANCE_LOW)
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_WAKE, "Danphe wake alerts", NotificationManager.IMPORTANCE_HIGH)
+            )
         }
         try {
             val ongoing = buildOngoing()
@@ -168,17 +181,19 @@ class TitanWakeService : Service() {
             } else {
                 startForeground(ONGOING_ID, ongoing)
             }
-        } catch (t: Throwable) {
-            SisoRingTracer.record("WAKE", 0, 0, "fg_fail", BANK)
-            Log.e(TAG, "startForeground failed: ${t.message}")
+        } catch (e: Exception) {
+            trace("fg_fail")
+            Log.e(TAG, "startForeground failed: ${e.message}")
         }
 
         running = true
         bindRegisters()
-        acquireCpu()
-        TitanRelayDriver.obtain(this).start()
+        // Smart low-battery: NO permanent 24/7 CPU wakelock; only start local TCP relay if dev_host is configured
+        if (hasConfiguredRelayHost()) {
+            TitanRelayDriver.obtain(this).start()
+        }
         publishStatus()
-        SisoRingTracer.record("WAKE", 0, 0, "service_on", BANK)
+        trace("service_on")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -212,32 +227,37 @@ class TitanWakeService : Service() {
 
     override fun onDestroy() {
         running = false
+        main.removeCallbacksAndMessages(null)
+        for (s in subs) {
+            try { s.unsubscribe() } catch (_: Exception) {}
+        }
+        subs.clear()
         try {
             screenLock?.let { if (it.isHeld) it.release() }
-        } catch (_: Throwable) {}
+        } catch (_: Exception) {}
         try {
             cpuLock?.let { if (it.isHeld) it.release() }
-        } catch (_: Throwable) {}
+        } catch (_: Exception) {}
         screenLock = null
         cpuLock = null
         TitanBus.tx(RegSymbols.REG_WAKE_STATUS, 2, 0, BANK)
         TitanBus.tx(RegSymbols.REG_WAKE_STATUS, 0, 0, BANK)
-        SisoRingTracer.record("WAKE", 0, 0, "service_off", BANK)
+        trace("service_off")
         super.onDestroy()
     }
 
     private fun bindRegisters() {
-        if (!bound.compareAndSet(false, true)) return
-        TitanBus.rxTagged(RegSymbols.REG_WAKE_CTRL, 0, BANK) { ctrl ->
+        if (subs.isNotEmpty()) return
+        subs.add(TitanBus.rxTagged(RegSymbols.REG_WAKE_CTRL, 0, BANK) { ctrl ->
             if (WakePolicy.isValidCommand(ctrl)) {
                 val title = lastTitle.ifEmpty { WakePolicy.defaultTitle(lastSource) }
                 main.post { showWake(lastSource, title, lastBody, WakePolicy.wantsKeyguardDismiss(ctrl)) }
             } else {
                 main.post { releaseScreen() }
             }
-        }
-        TitanBus.rxStringTagged(RegSymbols.REG_WAKE_CTRL, 2, BANK) { title -> lastTitle = title }
-        TitanBus.rxStringTagged(RegSymbols.REG_WAKE_CTRL, 3, BANK) { body -> lastBody = body }
+        })
+        subs.add(TitanBus.rxStringTagged(RegSymbols.REG_WAKE_CTRL, 2, BANK) { title -> lastTitle = title })
+        subs.add(TitanBus.rxStringTagged(RegSymbols.REG_WAKE_CTRL, 3, BANK) { body -> lastBody = body })
     }
 
     private fun showWake(source: Int, title: String, body: String, unlock: Boolean) {
@@ -247,6 +267,7 @@ class TitanWakeService : Service() {
         if (body.isNotEmpty()) lastBody = body
         wakeCount++
 
+        acquireShortCpu(15_000L)
         acquireScreen()
 
         val i = Intent(this, WakeScreenActivity::class.java)
@@ -260,14 +281,14 @@ class TitanWakeService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val n = Notification.Builder(this, CHANNEL_WAKE)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+        val n = NotificationCompat.Builder(this, CHANNEL_WAKE)
+            .setSmallIcon(R.drawable.ic_danphe_launcher)
             .setContentTitle(lastTitle.ifEmpty { WakePolicy.defaultTitle(source) })
             .setContentText(lastBody)
-            .setStyle(Notification.BigTextStyle().bigText(lastBody))
-            .setCategory(Notification.CATEGORY_MESSAGE)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setPriority(Notification.PRIORITY_HIGH)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(lastBody))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .setFullScreenIntent(pi, true)
@@ -275,84 +296,95 @@ class TitanWakeService : Service() {
             .build()
 
         try {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            nm?.notify(WAKE_ID, n)
-        } catch (t: Throwable) {
-            SisoRingTracer.record("WAKE", 0, 0, "notify_fail", BANK)
-            Log.e(TAG, "notify failed: ${t.message}")
+            notifManager?.notify(WAKE_ID, n)
+        } catch (e: Exception) {
+            trace("notify_fail")
+            Log.e(TAG, "notify failed: ${e.message}")
         }
 
         TitanBus.tx(RegSymbols.REG_WAKE_STATUS, 3, source, BANK)
         TitanBus.tx(RegSymbols.REG_WAKE_STATUS, 4, wakeCount, BANK)
         publishStatus()
-        SisoRingTracer.record("WAKE", 0, 0, "wake_" + WakePolicy.sourceName(source), BANK)
+        trace("wake_" + WakePolicy.sourceName(source))
     }
 
     private fun releaseScreen() {
         try {
             if (screenLock?.isHeld == true) screenLock?.release()
-        } catch (_: Throwable) {}
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        } catch (_: Exception) {}
         try {
-            nm?.cancel(WAKE_ID)
-        } catch (_: Throwable) {}
+            if (cpuLock?.isHeld == true) cpuLock?.release()
+        } catch (_: Exception) {}
+        try {
+            notifManager?.cancel(WAKE_ID)
+        } catch (_: Exception) {}
     }
 
-    private fun acquireCpu() {
+    private fun hasConfiguredRelayHost(): Boolean = try {
+        assets.open("dev_host.txt").bufferedReader().use { it.readText().trim().isNotEmpty() }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun acquireShortCpu(timeoutMs: Long) {
         try {
-            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
-            cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Danphe::WakeCpu").apply {
+            val pm = powerManager ?: return
+            val lock = cpuLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:WakeCpu").apply {
                 setReferenceCounted(false)
-                acquire()
             }
-        } catch (t: Throwable) {
-            SisoRingTracer.record("WAKE", 0, 0, "cpu_lock_fail", BANK)
+            cpuLock = lock
+            if (lock.isHeld) lock.release()
+            lock.acquire(timeoutMs)
+        } catch (e: Exception) {
+            try { SisoRingTracer.record("WAKE", 0, 0, "cpu_lock_fail", BANK) } catch (_: Exception) {}
         }
     }
 
     @Suppress("DEPRECATION")
     private fun acquireScreen() {
         try {
-            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            val pm = powerManager ?: return
             val lock = screenLock ?: pm.newWakeLock(
                 PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
                     PowerManager.ACQUIRE_CAUSES_WAKEUP or
                     PowerManager.ON_AFTER_RELEASE,
-                "Danphe::WakeScreen"
+                "$packageName:WakeScreen"
             ).apply { setReferenceCounted(false) }
             screenLock = lock
             if (lock.isHeld) lock.release()
-            lock.acquire(10000L)
-        } catch (t: Throwable) {
-            SisoRingTracer.record("WAKE", 0, 0, "screen_lock_fail", BANK)
+            lock.acquire(10_000L)
+        } catch (e: Exception) {
+            try { SisoRingTracer.record("WAKE", 0, 0, "screen_lock_fail", BANK) } catch (_: Exception) {}
         }
     }
 
     private fun publishStatus() {
         try {
-            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-            val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+            val pm = powerManager
+            val km = keyguardManager
             TitanBus.tx(RegSymbols.REG_WAKE_STATUS, 0, if (pm?.isInteractive == true) 1 else 0, BANK)
             TitanBus.tx(RegSymbols.REG_WAKE_STATUS, 1, if (km?.isKeyguardLocked == true) 1 else 0, BANK)
             TitanBus.tx(RegSymbols.REG_WAKE_STATUS, 2, if (running) 1 else 0, BANK)
-        } catch (t: Throwable) {
-            SisoRingTracer.record("WAKE", 0, 0, "status_fail", BANK)
+        } catch (e: Exception) {
+            try { SisoRingTracer.record("WAKE", 0, 0, "status_fail", BANK) } catch (_: Exception) {}
         }
     }
 
     private fun buildOngoing(): Notification {
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+            ?: Intent(this, WakeScreenActivity::class.java)
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pi = PendingIntent.getActivity(
-            this, ONGOING_ID,
-            Intent(this, WakeScreenActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(EXTRA_TITLE, "Wake agent ready")
-                .putExtra(EXTRA_BODY, "Listening for SISO wake signals"),
+            this, ONGOING_ID, launch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return Notification.Builder(this, CHANNEL_ONGOING)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+        return NotificationCompat.Builder(this, CHANNEL_ONGOING)
+            .setSmallIcon(R.drawable.ic_danphe_launcher)
             .setContentTitle("Wake agent ready")
             .setContentText("Listening for SISO wake signals")
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setShowWhen(false)
+            .setAutoCancel(false)
             .setContentIntent(pi)
             .setOngoing(true)
             .build()

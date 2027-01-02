@@ -212,7 +212,7 @@ When a button or clickable element specifies `tx={REGISTER_ADDRESS} txValue={VAL
 ### 5.3 Carrier Slot Repeater Modulation
 In lists and directories (e.g. Hotel Menu Dishes, Room Cards):
 ```jsx
-<list action="list:hotel_rooms">
+<list act="list:hotel_rooms">
   <div>
     <span slot={1} /> {/* Slot 1: Room Number */}
     <span slot={2} /> {/* Slot 2: Room Category */}

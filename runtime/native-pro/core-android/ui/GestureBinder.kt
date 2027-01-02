@@ -76,10 +76,12 @@ object GestureBinder {
             }
         })
 
-        // Never consume the event: click / scroll behaviour must keep working.
-        view.setOnTouchListener { _, event ->
-            detector.onTouchEvent(event)
-            false
+        // Deliver ACTION_MOVE/ACTION_UP on non-clickable gesture handles (e.g. swipe-down pill)
+        // while never consuming events on clickable/scrollable views.
+        view.setOnTouchListener { v, event ->
+            val handled = detector.onTouchEvent(event)
+            if (handled) true
+            else !v.isClickable && event.actionMasked == MotionEvent.ACTION_DOWN
         }
     }
 

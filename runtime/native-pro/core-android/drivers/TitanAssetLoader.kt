@@ -17,7 +17,7 @@ object TitanAssetLoader {
     private val ioExecutor = Executors.newFixedThreadPool(3)
 
     private fun normalizeKey(src: String): String {
-        val s = src.trim().removePrefix("disk://").removePrefix("assets/").removePrefix("/")
+        val s = src.trim().removePrefix("disk://").removePrefix("/").removePrefix("assets/")
         return if (s.startsWith("http://", true) || s.startsWith("https://", true)) {
             "url_" + s.hashCode().toUInt().toString(16)
         } else s
@@ -25,16 +25,25 @@ object TitanAssetLoader {
 
     private fun readDevHost(context: Context): String? {
         return try {
-            context.assets.open("dev_host.txt").bufferedReader().use { it.readText().trim() }.ifEmpty { null }
-        } catch (_: Throwable) { null }
+            val raw = context.assets.open("dev_host.txt").bufferedReader().use { it.readText().trim() }
+            raw.substringBefore(':').trim().ifEmpty { null }
+        } catch (_: Exception) { null }
+    }
+
+    private fun readHttpPort(context: Context): Int {
+        return try {
+            val hp = context.assets.open("hotpatch_port.txt").bufferedReader().use { it.readText().trim() }.toIntOrNull()
+            if (hp != null && hp > 1) hp - 1 else 9090
+        } catch (_: Exception) { 9090 }
     }
 
     private fun resolveRemoteUrl(context: Context, src: String): String? {
         val clean = src.trim()
         if (clean.startsWith("http://", true) || clean.startsWith("https://", true)) return clean
         val host = readDevHost(context) ?: return null
-        val path = clean.removePrefix("disk://").removePrefix("assets/").removePrefix("/")
-        return "http://$host:9090/assets/$path"
+        val port = readHttpPort(context)
+        val path = clean.removePrefix("disk://").removePrefix("/").removePrefix("assets/")
+        return "http://$host:$port/assets/$path"
     }
 
     fun resolveBytesSync(context: Context, src: String): ByteArray? {
@@ -76,7 +85,7 @@ object TitanAssetLoader {
 
         // 3. Optional local APK asset fallback
         return try {
-            val path = src.trim().removePrefix("disk://").removePrefix("assets/").removePrefix("/")
+            val path = src.trim().removePrefix("disk://").removePrefix("/").removePrefix("assets/")
             appCtx.assets.open(path).use { it.readBytes() }
         } catch (_: Throwable) { null }
     }

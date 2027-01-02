@@ -40,7 +40,8 @@ typedef struct {
     int tcp_port;
     
     // UDP 'TU' settings
-    int udp_port;  // Default: 9093
+    const char* udp_host;  // Remote UDP relay/peer IPv4 (NULL = server bind mode)
+    int udp_port;          // Default: 9093
     
     // Callbacks
     TitanBusIntCallback    on_int;

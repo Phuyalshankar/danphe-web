@@ -45,13 +45,17 @@ TitanUnifiedBus* titan_bus_init(const TitanBusConfig* config) {
         }
     }
     
-    // Initialize UDP media lane
+    // Initialize UDP media lane (client ephemeral bind if udp_host is set)
     int udp_port = config->udp_port > 0 ? config->udp_port : TITAN_UDP_DEFAULT_PORT;
-    bus->udp = titan_udp_init(udp_port);
+    int bind_port = (config->udp_host && config->udp_host[0]) ? 0 : udp_port;
+    bus->udp = titan_udp_init(bind_port);
     if (!bus->udp) {
         if (bus->tcp) titan_tcp_cleanup(bus->tcp);
         free(bus);
         return NULL;
+    }
+    if (config->udp_host && config->udp_host[0]) {
+        titan_udp_set_remote(bus->udp, config->udp_host, udp_port);
     }
     
     return bus;
@@ -246,9 +250,10 @@ int titan_bus_tx_buffer(TitanUnifiedBus* bus, uint16_t reg, uint8_t slot, const 
 // ─── Direct UDP Media Lane ───
 
 int titan_bus_send_udp_media(TitanUnifiedBus* bus, const TitanUdpHeader* hdr, const void* payload, size_t len) {
-    if (!bus || !bus->udp || !hdr || !payload) return -1;
-    
-    int ret = titan_udp_send(bus->udp, hdr, payload, len);
+    if (!bus || !bus->udp || !hdr) return -1;
+    TitanUdpHeader outHdr = *hdr;
+    outHdr.seqNo = bus->udp_seq_no++;
+    int ret = titan_udp_send(bus->udp, &outHdr, payload, len);
     if (ret >= 0) {
         bus->metrics.udp_bytes_sent += ret;
         bus->metrics.udp_packets_sent++;

@@ -10,8 +10,8 @@
 
 | Action | JSX Example | Native Handler | Register / Slots | Purpose |
 |---|---|---|---|---|
-| `device:find` (`getDevice`) | `<button action="device:find" rx={discovered}>Scan</button>` | `TitanDeviceFinder.getDevice(ctx, targetListReg)` | `<list rx={discovered}>` (`TitanCppDiskBridge`) | Discovers nearby LAN peers over UDP, NSD, TCP, HTTP, QR, and Serial |
-| `device:info` (`getDeviceInfo`) | `<button action="device:info" rx={devInfo}>Info</button>` | `TitanDeviceManager.getDeviceInfo(ctx, targetReg)` | `REG_DEVICE_INFO` (`0x00A0`) or custom `devInfo` reg, slots `1,2,3,4,6,8` | Returns local device identity (`id`, `ip`, `ispIp`, `model`, `username`, `status`) |
+| `device:find` (`getDevice`) | `<button act="device:find" rx={discovered}>Scan</button>` | `TitanDeviceFinder.getDevice(ctx, targetListReg)` | `<list rx={discovered}>` (`TitanCppDiskBridge`) | Discovers nearby LAN peers over UDP, NSD, TCP, HTTP, QR, and Serial |
+| `device:info` (`getDeviceInfo`) | `<button act="device:info" rx={devInfo}>Info</button>` | `TitanDeviceManager.getDeviceInfo(ctx, targetReg)` | `REG_DEVICE_INFO` (`0x00A0`) or custom `devInfo` reg, slots `1,2,3,4,6,8` | Returns local device identity (`id`, `ip`, `ispIp`, `model`, `username`, `status`) |
 
 ### `device:find` Row Keys (Populated in `<list rx={discovered}>`)
 - `id` — peer identifier
@@ -52,10 +52,10 @@ export default function DevicesPage() {
           <span className="text-xs text-slate-400">Live Discovery & Device Info</span>
         </div>
         <div className="flex-row gap-2">
-          <button action="device:info" rx={devInfo} className="h-10 px-3 bg-blue-600 rounded-lg items-center justify-center">
+          <button act="device:info" rx={devInfo} className="h-10 px-3 bg-blue-600 rounded-lg items-center justify-center">
             <span className="text-sm font-bold text-white">Info</span>
           </button>
-          <button action="device:find" rx={discovered} className="h-10 px-3 bg-emerald-600 rounded-lg items-center justify-center">
+          <button act="device:find" rx={discovered} className="h-10 px-3 bg-emerald-600 rounded-lg items-center justify-center">
             <span className="text-sm font-bold text-white">Scan</span>
           </button>
         </div>
@@ -88,10 +88,10 @@ export default function DevicesPage() {
       <list rx={discovered} className="w-full flex-1 flex-col gap-2">
         <div className="w-full bg-slate-800 border border-slate-700 p-3 rounded-xl flex-row items-center justify-between">
           <div className="flex-1 flex-col gap-1">
-            <span action="key:name" className="text-base font-bold text-white">Tap Scan to find devices</span>
-            <span action="key:subtitle" className="text-xs text-sky-400">UDP • NSD • TCP</span>
+            <span act="key:name" className="text-base font-bold text-white">Tap Scan to find devices</span>
+            <span act="key:subtitle" className="text-xs text-sky-400">UDP • NSD • TCP</span>
           </div>
-          <span action="key:status" className="text-xs font-bold text-emerald-400">READY</span>
+          <span act="key:status" className="text-xs font-bold text-emerald-400">READY</span>
         </div>
       </list>
     </div>

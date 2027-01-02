@@ -185,14 +185,23 @@ module.exports = {
   versionCode: 1,
   entry: 'app.jsx',
   outDir: 'dist',
+  icon: '',
+  splash: {
+    background: '#0F172A',
+    logo: ''
+  },
   dev: {
-    port: 9090,
+    port: ${9100 + ((Array.from(projectName).reduce((h, c) => ((h * 31 + c.charCodeAt(0)) & 0xFFFF), 7) % 40) * 2)},
     host: ''
   },
   build: {
     release: false,
     telecom: false,
-    wake: false
+    wake: false,
+    fcm: false
+  },
+  push: {
+    googleServices: './google-services.json'
   },
   rail: {
     right: true
@@ -213,9 +222,30 @@ module.exports = {
 }
 `;
 
+    const envExample = `# Danphe-Native Pro — Google FCM & Push Configuration
+# 1) Copy to .env (never commit secrets)
+# 2) Drop Firebase google-services.json in project root (or set custom path below)
+GOOGLE_SERVICES_JSON=./google-services.json
+
+# Server-side push sender only (never bundled into APK)
+FCM_PROJECT_ID=
+FCM_SERVICE_ACCOUNT=./service-account.json
+`;
+
+    const gitignore = `node_modules/
+dist/
+*.apk
+*.aab
+*.dolp
+.env
+service-account.json
+`;
+
     fs.writeFileSync(path.join(targetDir, 'app.jsx'), appJsx, 'utf8');
     fs.writeFileSync(path.join(targetDir, 'danphe.config.js'), configJs, 'utf8');
     fs.writeFileSync(path.join(targetDir, 'package.json'), packageJson, 'utf8');
+    fs.writeFileSync(path.join(targetDir, '.env.example'), envExample, 'utf8');
+    fs.writeFileSync(path.join(targetDir, '.gitignore'), gitignore, 'utf8');
     fs.writeFileSync(path.join(componentsDir, 'Header.jsx'), headerJsx, 'utf8');
     fs.writeFileSync(path.join(pagesDir, 'HomePage.jsx'), homePageJsx, 'utf8');
     fs.writeFileSync(path.join(pagesDir, 'SensorsPage.jsx'), sensorsPageJsx, 'utf8');
@@ -243,7 +273,9 @@ module.exports = {
     console.log('🎉 Danphe-Native Pro project created!\n');
     console.log(`   📁 ${targetDir}/`);
     console.log('   ├── app.jsx              (Root: import + route + nav)');
-    console.log('   ├── danphe.config.js     (Project config: appId/port/build)');
+    console.log('   ├── danphe.config.js     (Project config: appId/port/build/push)');
+    console.log('   ├── .env.example         (Google FCM & server push env template)');
+    console.log('   ├── .gitignore           (Protects .env & service-account.json)');
     console.log('   ├── package.json');
     console.log('   ├── jsconfig.json         (IDE auto-suggest)');
     console.log('   ├── types/');

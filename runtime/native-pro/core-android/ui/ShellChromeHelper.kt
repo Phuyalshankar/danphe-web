@@ -215,9 +215,10 @@ object ShellChromeHelper {
     fun postDevLog(context: Context, msg: String) {
         Thread {
             try {
-                val host = context.assets.open("dev_host.txt").bufferedReader().use { it.readText().trim() }
+                val host = org.danphe.nativepro.bus.TitanNetworkUtils.getHostIps(context).firstOrNull() ?: ""
+                val httpPort = org.danphe.nativepro.bus.TitanNetworkUtils.getHttpPort(context)
                 if (host.isNotEmpty()) {
-                    val conn = java.net.URL("http://$host:9090/log").openConnection() as java.net.HttpURLConnection
+                    val conn = java.net.URL("http://$host:$httpPort/log").openConnection() as java.net.HttpURLConnection
                     conn.requestMethod = "POST"
                     conn.connectTimeout = 1000
                     conn.readTimeout = 1000
@@ -227,6 +228,32 @@ object ShellChromeHelper {
                     conn.disconnect()
                 }
             } catch (_: Throwable) {}
+        }.start()
+    }
+
+    fun reportLastExitReason(context: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        Thread {
+            try {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return@Thread
+                val list = am.getHistoricalProcessExitReasons(context.packageName, 0, 3)
+                if (list.isEmpty()) return@Thread
+                val top = list[0]
+                val trace = try {
+                    val full = top.traceInputStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val mIdx = full.indexOf("\"main\" prio=")
+                    val atIdx = if (mIdx >= 0) full.indexOf("  at ", mIdx) else -1
+                    when {
+                        atIdx >= 0 -> full.substring(atIdx).take(1400)
+                        mIdx >= 0 -> full.substring(mIdx).take(1400)
+                        else -> full.take(1400)
+                    }
+                } catch (_: Exception) { "" }
+                postDevLog(
+                    context,
+                    "PREV_EXIT reason=${top.reason} status=${top.status} desc=${top.description} pssMB=${top.pss / 1024}\n$trace"
+                )
+            } catch (_: Exception) {}
         }.start()
     }
 
@@ -387,6 +414,25 @@ object ShellChromeHelper {
     fun handlePickedMedia(activity: Activity, requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         if (resultCode != Activity.RESULT_OK || data == null) return
         try {
+            if (requestCode == IntentDriver.REQ_FILE_PICKER_ZERO_COPY) {
+                val uris = ArrayList<android.net.Uri>()
+                val clip = data.clipData
+                if (clip != null && clip.itemCount > 0) {
+                    for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { uris.add(it) }
+                } else if (data.data != null) {
+                    uris.add(data.data!!)
+                }
+                if (uris.isNotEmpty()) {
+                    val sb = StringBuilder()
+                    for (u in uris) {
+                        try { activity.contentResolver.takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Throwable) {}
+                        if (sb.isNotEmpty()) sb.append('\n')
+                        sb.append(u.toString())
+                    }
+                    TitanBus.onReceiveString(RegSymbols.INTENT_MEDIA_PICKER, 9, sb.toString())
+                }
+                return
+            }
             val outDir = java.io.File(activity.filesDir, "picked").apply { if (!exists()) mkdirs() }
             if (requestCode == IntentDriver.REQ_FILE_PICKER && data.data != null) {
                 val uri = data.data!!

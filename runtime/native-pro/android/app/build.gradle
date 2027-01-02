@@ -12,7 +12,7 @@ android {
         resValue "string", "app_name", project.hasProperty('danpheAppName') ? project.property('danpheAppName').toString() : "Danphe-Native Pro"
         minSdk 26
         targetSdk 34
-        versionCode project.hasProperty('danpheVersionCode') ? project.property('danpheVersionCode').toInteger() : 721
+        versionCode project.hasProperty('danpheVersionCode') ? project.property('danpheVersionCode').toInteger() : ((System.currentTimeMillis() / 60000L).toInteger())
         versionName project.hasProperty('danpheVersionName') ? project.property('danpheVersionName').toString() : "2.50.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -67,19 +67,27 @@ android {
     }
 
     sourceSets {
+        def fcmEnabled = (project.hasProperty('fcm') && project.property('fcm') == 'true') || file('google-services.json').exists()
         main {
-            def fcmEnabled = (project.hasProperty('fcm') && project.property('fcm') == 'true') || file('google-services.json').exists()
+            def rtcEnabled = !(project.hasProperty('rtc') && project.property('rtc') == 'false')
+            def displayEnabled = !(project.hasProperty('display') && project.property('display') == 'false')
             if (project.hasProperty('wake') && project.property('wake') == 'true') {
                 manifest.srcFile 'src/wake/AndroidManifest.xml'
             }
-            java.srcDirs = fcmEnabled ? [
-                'src/main/java',
-                'src/fcm/java',
-                '../../core-android'
-            ] : [
-                'src/main/java',
-                '../../core-android'
-            ]
+            def srcList = ['src/main/java', '../../core-android']
+            if (fcmEnabled) srcList.add('src/fcm/java')
+            if (rtcEnabled) srcList.add('../../packs/titan-rtc/android')
+            if (displayEnabled) srcList.add('../../packs/titan-display/android')
+            java.srcDirs = srcList
+            assets.srcDirs = ['src/main/assets', '../../icons']
+        }
+        if (fcmEnabled) {
+            debug {
+                manifest.srcFile 'src/fcm/AndroidManifest.xml'
+            }
+            release {
+                manifest.srcFile 'src/fcm/AndroidManifest.xml'
+            }
         }
     }
 
@@ -117,4 +125,8 @@ dependencies {
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
     androidTestImplementation 'androidx.test:runner:1.5.2'
     androidTestImplementation 'androidx.test:core-ktx:1.5.0'
+}
+
+if (file('google-services.json').exists()) {
+    apply plugin: 'com.google.gms.google-services'
 }

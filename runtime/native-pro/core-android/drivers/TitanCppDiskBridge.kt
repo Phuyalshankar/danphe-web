@@ -20,6 +20,7 @@ object TitanCppDiskBridge {
     @Volatile private var loaded = false
     @Volatile private var diskInitialized = false
     private val binaryListeners = CopyOnWriteArrayList<(Int, Int, ByteArray) -> Unit>()
+    private val udpMediaListeners = CopyOnWriteArrayList<(Int, Int, Int, Int, ByteArray) -> Unit>()
 
     @Synchronized
     fun ensureLoaded(): Boolean {
@@ -61,6 +62,18 @@ object TitanCppDiskBridge {
 
     fun onSisoBytes(listener: (Int, Int, ByteArray) -> Unit) {
         binaryListeners.add(listener)
+    }
+
+    @JvmStatic
+    fun onNativeUdpMedia(packetType: Int, senderId: Int, targetId: Int, codecId: Int, payload: ByteArray?) {
+        val data = payload ?: ByteArray(0)
+        for (listener in udpMediaListeners) {
+            try { listener(packetType, senderId, targetId, codecId, data) } catch (_: Throwable) {}
+        }
+    }
+
+    fun onUdpMedia(listener: (Int, Int, Int, Int, ByteArray) -> Unit) {
+        udpMediaListeners.add(listener)
     }
 
     @Synchronized
@@ -111,8 +124,8 @@ object TitanCppDiskBridge {
     external fun nativeSetMediaQuota(maxQuotaBytes: Long)
     external fun nativeGetMediaStats(): LongArray
     external fun nativeGetMediaIndexCounts(): IntArray
-    external fun nativePutMediaWithTail(mediaType: String, tail: String, ext: String, data: ByteArray, scope: Int = 0): String?
-    external fun nativeGetLatestMediaByTail(tail: String, scopeFilter: Int = -1): String?
+    external fun nativePutMediaWithTail(mediaType: String, tail: String, ext: String, data: ByteArray, scope: Int = 0, ownerId: String = "", replaceExisting: Boolean = false): String?
+    external fun nativeGetLatestMediaByTail(tail: String, scopeFilter: Int = -1, ownerFilter: String = ""): String?
     external fun nativeListMediaByTail(tail: String, limit: Int = 50, scopeFilter: Int = -1): Array<String>
     external fun nativeSetMediaScope(mediaId: Int, scope: Int): Boolean
     external fun nativeDeleteMediaById(mediaId: Int): Boolean
@@ -120,9 +133,9 @@ object TitanCppDiskBridge {
     external fun nativeBuildSyncChunkReq(mediaId: Int, offset: Int, chunkSize: Int = 65536): ByteArray?
     external fun nativeHandleSyncFrame(frame: ByteArray): ByteArray?
     external fun nativeParseDolp(dolpBytes: ByteArray): Array<ByteArray>?
-    external fun nativeUnifiedBusInit(tcpHost: String?, tcpPort: Int, udpPort: Int): Boolean
+    external fun nativeUnifiedBusInit(tcpHost: String?, tcpPort: Int, udpHost: String?, udpPort: Int): Boolean
     external fun nativeUnifiedBusTxInt(reg: Int, slot: Int, value: Int): Int
-    external fun nativeUnifiedBusSendUdpMedia(packetType: Int, senderId: Int, targetId: Int, payload: ByteArray): Int
+    external fun nativeUnifiedBusSendUdpMedia(packetType: Int, senderId: Int, targetId: Int, codecId: Int, payload: ByteArray?): Int
     external fun nativeUnifiedBusStop()
     external fun nativeDeviceFinderStart(
         listenPort: Int, flags: Int, tcpPort: Int, udpPort: Int,

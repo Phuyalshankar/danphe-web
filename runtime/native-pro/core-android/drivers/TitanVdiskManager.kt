@@ -53,6 +53,8 @@ object TitanVdiskManager {
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val netExecutor = Executors.newCachedThreadPool()
     private val tailListeners = ConcurrentHashMap<String, CopyOnWriteArrayList<(Int, String) -> Unit>>()
+    private val inFlightPulls = ConcurrentHashMap.newKeySet<String>()
+    private val peerIpByOwner = ConcurrentHashMap<String, String>()
     @Volatile private var pendingPick: PendingPick? = null
     @Volatile private var syncLoopBound = false
 
@@ -73,6 +75,15 @@ object TitanVdiskManager {
         return ips
     }
 
+    private fun extractOwnerId(fullName: String): String {
+        // Canonical disk path: <scope>/<ownerId>/<id>-<tail>.<ext>
+        val p1 = fullName.indexOf('/')
+        if (p1 < 0) return ""
+        val p2 = fullName.indexOf('/', p1 + 1)
+        if (p2 <= p1 + 1) return ""
+        return fullName.substring(p1 + 1, p2).trim()
+    }
+
     private fun extractTail(fullName: String): String {
         val base = fullName.substringAfterLast('/').substringBeforeLast('.')
         val d1 = base.indexOf('-')
@@ -85,13 +96,22 @@ object TitanVdiskManager {
         if (syncLoopBound) return
         syncLoopBound = true
 
-        // 1. Live UI refresh whenever C++ commits a synced blob from another phone
+        // 1. Unified Disk -> SISO (0x0310:2) live refresh for ANY owner (own AppBar + peer RightRail/Profile/Recent)
         TitanBus.rxString(RegSymbols.REG_ASSET_DISK, 2) { completedName ->
-            if (completedName.isNotEmpty()) {
-                val tail = extractTail(completedName)
-                val diskUri = "disk://$completedName"
+            if (completedName.isEmpty()) return@rxString
+            val diskUri = "disk://$completedName"
+            NativeImageLoader.onDiskAssetReady(diskUri)
+            val tail = extractTail(completedName)
+            val ownerId = extractOwnerId(completedName)
+            val myId = TitanDeviceManager.deviceId.trim()
+            if (ownerId.isNotEmpty()) {
+                tailListeners["$ownerId:$tail"]?.forEach { cb ->
+                    try { cb(0, diskUri) } catch (_: Exception) {}
+                }
+            }
+            if (myId.isNotEmpty() && ownerId == myId) {
                 tailListeners[tail]?.forEach { cb ->
-                    try { cb(0, diskUri) } catch (_: Throwable) {}
+                    try { cb(0, diskUri) } catch (_: Exception) {}
                 }
             }
         }
@@ -157,32 +177,41 @@ object TitanVdiskManager {
         }
     }
 
-    private fun pullMissingFromPeer(peerIp: String, deltaHeadFrame: ByteArray) {
-        try {
-            var nextReq = TitanCppDiskBridge.nativeHandleSyncFrame(deltaHeadFrame) ?: return
-            if (nextReq.size < 16 || nextReq[2] != 0x02.toByte()) return
-            Socket().use { sock ->
-                sock.connect(InetSocketAddress(peerIp, TCP_SYNC_PORT), 4000)
-                sock.soTimeout = 10000
-                val out = DataOutputStream(sock.getOutputStream())
-                val inp = DataInputStream(sock.getInputStream())
-                var guard = 0
-                while (guard++ < 4096) {
-                    out.writeInt(nextReq.size)
-                    out.write(nextReq)
-                    out.flush()
-                    val respLen = inp.readInt()
-                    if (respLen <= 0 || respLen > 262144) break
-                    val chunkFrame = ByteArray(respLen)
-                    inp.readFully(chunkFrame)
-                    val ackOrNext = TitanCppDiskBridge.nativeHandleSyncFrame(chunkFrame) ?: break
-                    if (ackOrNext.size >= 4 && ackOrNext[2] == 0x04.toByte()) break // VS_CHUNK_ACK (done!)
-                    if (ackOrNext.size < 16 || ackOrNext[2] != 0x02.toByte()) break
-                    nextReq = ackOrNext
-                }
+    private fun streamChunkLoop(peerIp: String, initialReq: ByteArray, peerPort: Int = TCP_SYNC_PORT): Boolean {
+        var nextReq = initialReq
+        Socket().use { sock ->
+            sock.connect(InetSocketAddress(peerIp, peerPort), 4000)
+            sock.soTimeout = 10000
+            val out = DataOutputStream(sock.getOutputStream())
+            val inp = DataInputStream(sock.getInputStream())
+            var guard = 0
+            while (guard++ < 4096) {
+                out.writeInt(nextReq.size)
+                out.write(nextReq)
+                out.flush()
+                val respLen = inp.readInt()
+                if (respLen <= 0 || respLen > 262144) return false
+                val chunkFrame = ByteArray(respLen)
+                inp.readFully(chunkFrame)
+                val ackOrNext = TitanCppDiskBridge.nativeHandleSyncFrame(chunkFrame) ?: return false
+                if (ackOrNext.size >= 4 && ackOrNext[2] == 0x04.toByte()) return true // VS_CHUNK_ACK (done!)
+                if (ackOrNext.size < 16 || ackOrNext[2] != 0x02.toByte()) return false
+                nextReq = ackOrNext
             }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Peer pull from $peerIp notice: ${t.message}")
+        }
+        return false
+    }
+
+    private fun pullMissingFromPeer(peerIp: String, deltaHeadFrame: ByteArray, peerPort: Int = TCP_SYNC_PORT) {
+        for (attempt in 1..2) {
+            try {
+                val firstReq = TitanCppDiskBridge.nativeHandleSyncFrame(deltaHeadFrame) ?: return
+                if (firstReq.size < 16 || firstReq[2] != 0x02.toByte()) return
+                if (streamChunkLoop(peerIp, firstReq, peerPort)) return
+            } catch (t: Throwable) {
+                Log.w(TAG, "Peer pull from $peerIp:$peerPort (attempt $attempt) notice: ${t.message}")
+            }
+            if (attempt < 2) try { Thread.sleep(500L) } catch (_: Throwable) {}
         }
     }
 
@@ -235,13 +264,36 @@ object TitanVdiskManager {
         tailListeners.getOrPut(key) { CopyOnWriteArrayList() }.add(listener)
     }
 
+    fun onOwnerTailUpdated(ownerId: String, tail: String, listener: (mediaId: Int, diskUri: String) -> Unit) {
+        val o = ownerId.trim()
+        val t = tail.trim().lowercase()
+        if (o.isEmpty() || t.isEmpty()) return
+        tailListeners.getOrPut("$o:$t") { CopyOnWriteArrayList() }.add(listener)
+    }
+
+    fun notifyOwnTail(tail: String, diskUri: String) {
+        val key = tail.trim().lowercase()
+        if (key.isEmpty() || diskUri.isEmpty()) return
+        tailListeners[key]?.forEach { cb ->
+            try { cb(0, diskUri) } catch (_: Exception) {}
+        }
+    }
+
     fun resolveLatestUri(context: Context, tail: String, scopeFilter: Int = -1): String? {
+        val curId = TitanDeviceManager.deviceId.trim()
+        val realId = if (curId.isNotEmpty() && curId != "node_1") curId else try {
+            android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID)?.trim().orEmpty()
+        } catch (_: Exception) { "" }
+        return resolveLatestUriForOwner(context, tail, realId, scopeFilter)
+    }
+
+    fun resolveLatestUriForOwner(context: Context, tail: String, ownerId: String, scopeFilter: Int = -1): String? {
         val appCtx = context.applicationContext
         if (!TitanCppDiskBridge.initDisk(appCtx)) return null
         ensureSyncLoopBound()
         val res = try {
-            TitanCppDiskBridge.nativeGetLatestMediaByTail(tail.trim(), scopeFilter)
-        } catch (_: Throwable) { null } ?: return null
+            TitanCppDiskBridge.nativeGetLatestMediaByTail(tail.trim(), scopeFilter, ownerId.trim())
+        } catch (_: Exception) { null } ?: return null
         val sep = res.indexOf('|')
         if (sep <= 0 || sep + 1 >= res.length) return null
         return "disk://" + res.substring(sep + 1)
@@ -308,7 +360,8 @@ object TitanVdiskManager {
                 }
 
                 ensureSyncLoopBound()
-                val saved = TitanCppDiskBridge.nativePutMediaWithTail(req.mediaType, req.tail, ext, bytes, req.scope)
+                val ownerId = TitanDeviceManager.deviceId.trim()
+                val saved = TitanCppDiskBridge.nativePutMediaWithTail(req.mediaType, req.tail, ext, bytes, req.scope, ownerId)
                     ?: return@execute
                 val sep = saved.indexOf('|')
                 if (sep <= 0 || sep + 1 >= saved.length) return@execute
@@ -326,7 +379,7 @@ object TitanVdiskManager {
                     mediaId
                 )
 
-                // Publish mediaId + diskUri onto SISO TitanBus for DB/UI consumers
+                // Pure Disk -> SISO (0x0310): ZERO HTTP /upload; media.vdisk is the single source of truth
                 if (req.targetReg > 0) {
                     TitanBus.tx(req.targetReg, 0, mediaId)
                     TitanBus.txString(req.targetReg, req.targetSlot, diskUri)
@@ -334,9 +387,15 @@ object TitanVdiskManager {
                 TitanBus.tx(RegSymbols.REG_ASSET_DISK, 0, mediaId)
                 TitanBus.txString(RegSymbols.REG_ASSET_DISK, 1, diskUri)
 
-                // Notify all live <image tail="..."> views immediately
-                tailListeners[req.tail.lowercase()]?.forEach { cb ->
-                    try { cb(mediaId, diskUri) } catch (_: Throwable) {}
+                // Notify own + owner-scoped <image tail="..."> views immediately
+                val tKey = req.tail.lowercase()
+                tailListeners[tKey]?.forEach { cb ->
+                    try { cb(mediaId, diskUri) } catch (_: Exception) {}
+                }
+                if (ownerId.isNotEmpty()) {
+                    tailListeners["$ownerId:$tKey"]?.forEach { cb ->
+                        try { cb(mediaId, diskUri) } catch (_: Exception) {}
+                    }
                 }
 
                 // Trigger SISO Delta Beacon if non-private (public or direct)
@@ -368,18 +427,82 @@ object TitanVdiskManager {
         }
     }
 
+    private fun extractMediaIdFromUri(diskUri: String): Int {
+        val name = diskUri.removePrefix("disk://").substringAfterLast('/')
+        val d1 = name.indexOf('-')
+        if (d1 < 0) return 0
+        val d2 = name.indexOf('-', d1 + 1)
+        val seg = if (d2 > d1 + 1) name.substring(d1 + 1, d2) else name.substring(0, d1)
+        return seg.toIntOrNull() ?: 0
+    }
+
+    private fun buildChunkReqBytes(mediaId: Int, offset: Int = 0, chunkSize: Int = 65536): ByteArray {
+        val b = ByteArray(16)
+        b[0] = 'V'.code.toByte(); b[1] = 'S'.code.toByte(); b[2] = 0x02.toByte(); b[3] = 0
+        b[4] = (mediaId and 0xFF).toByte(); b[5] = ((mediaId shr 8) and 0xFF).toByte()
+        b[6] = ((mediaId shr 16) and 0xFF).toByte(); b[7] = ((mediaId shr 24) and 0xFF).toByte()
+        b[8] = (offset and 0xFF).toByte(); b[9] = ((offset shr 8) and 0xFF).toByte()
+        b[10] = ((offset shr 16) and 0xFF).toByte(); b[11] = ((offset shr 24) and 0xFF).toByte()
+        b[12] = (chunkSize and 0xFF).toByte(); b[13] = ((chunkSize shr 8) and 0xFF).toByte()
+        b[14] = ((chunkSize shr 16) and 0xFF).toByte(); b[15] = ((chunkSize shr 24) and 0xFF).toByte()
+        return b
+    }
+
+    /**
+     * Direct owner-aware ROM pull over TCP :9096 (`VS_CHUNK_REQ`).
+     * Bypasses global `remoteMaxId > localMaxId` collisions when two peers both have mediaId=1..N.
+     */
+    fun pullMissingUri(context: Context, peerIp: String, diskUri: String) {
+        val uri = diskUri.trim()
+        if (!uri.startsWith("disk://public/")) return
+        val ownerId = extractOwnerId(uri.removePrefix("disk://"))
+        val ip = peerIp.trim().ifEmpty { if (ownerId.isNotEmpty()) peerIpByOwner[ownerId].orEmpty() else "" }
+        if (ip.isEmpty() || localLanIps().contains(ip)) return
+        val remoteId = extractMediaIdFromUri(uri)
+        if (remoteId <= 0) return
+        if (ownerId.isNotEmpty()) peerIpByOwner[ownerId] = ip
+        if (!inFlightPulls.add("$ip|$uri")) return
+        val appCtx = context.applicationContext
+        ensureSyncLoopBound()
+        netExecutor.execute {
+            try {
+                if (!TitanCppDiskBridge.initDisk(appCtx)) return@execute
+                val key = uri.removePrefix("disk://")
+                val existing = try { TitanCppDiskBridge.nativeGetAssetPath(key) } catch (_: Exception) { null }
+                if (!existing.isNullOrEmpty()) return@execute
+                streamChunkLoop(ip, buildChunkReqBytes(remoteId, 0, 65536), TCP_SYNC_PORT)
+            } catch (_: Exception) {
+            } finally {
+                inFlightPulls.remove("$ip|$uri")
+            }
+        }
+    }
+
     fun broadcastDeltaBeacon(tail: String, includeDirect: Boolean = false) {
         ensureSyncLoopBound()
         netExecutor.execute {
             try {
                 val frame = TitanCppDiskBridge.nativeBuildSyncDeltaFrame(tail, includeDirect) ?: return@execute
                 if (frame.isEmpty()) return@execute
+                val targets = LinkedHashSet<InetAddress>()
+                try {
+                    val ifaces = NetworkInterface.getNetworkInterfaces()
+                    while (ifaces != null && ifaces.hasMoreElements()) {
+                        val iface = ifaces.nextElement()
+                        if (!iface.isUp || iface.isLoopback) continue
+                        for (ia in iface.interfaceAddresses) {
+                            if (ia.address is Inet4Address && ia.broadcast != null) targets.add(ia.broadcast)
+                        }
+                    }
+                } catch (_: Exception) {}
+                try { targets.add(InetAddress.getByName("255.255.255.255")) } catch (_: Exception) {}
                 DatagramSocket().use { sock ->
                     sock.broadcast = true
-                    val pkt = DatagramPacket(frame, frame.size, InetAddress.getByName("255.255.255.255"), UDP_BEACON_PORT)
-                    sock.send(pkt)
+                    for (dst in targets) {
+                        try { sock.send(DatagramPacket(frame, frame.size, dst, UDP_BEACON_PORT)) } catch (_: Exception) {}
+                    }
                 }
-            } catch (t: Throwable) {
+            } catch (t: Exception) {
                 Log.w(TAG, "Delta beacon broadcast notice: ${t.message}")
             }
         }

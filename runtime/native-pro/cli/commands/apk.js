@@ -12,7 +12,20 @@
 
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { execSync } = require('child_process');
+
+function detectLocalLanIp() {
+    const nets = os.networkInterfaces();
+    for (const name of Object.keys(nets)) {
+        for (const info of nets[name] || []) {
+            if (info.family === 'IPv4' && !info.internal && !info.address.startsWith('169.254.')) {
+                return info.address;
+            }
+        }
+    }
+    return '';
+}
 const TitanBundler = require('danphe-web/src/dolp/bundle/TitanBundler');
 const { loadConfig, resolveEntry, hasFlag } = require('../config');
 
@@ -21,6 +34,26 @@ const DEFAULT_SISO_TCP_PROTO = 'v2-binary';
 
 function asBoolFlag(v) {
     return v === true || v === 1 || v === '1' || v === 'true';
+}
+
+function readDotEnvKey(dir, key) {
+    const envPath = path.join(dir, '.env');
+    if (!fs.existsSync(envPath)) return '';
+    const lines = fs.readFileSync(envPath, 'utf8').split('\n');
+    for (const raw of lines) {
+        const line = raw.trim();
+        if (!line || line.startsWith('#')) continue;
+        const eq = line.indexOf('=');
+        if (eq <= 0) continue;
+        if (line.slice(0, eq).trim() === key) {
+            let val = line.slice(eq + 1).trim();
+            if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+                val = val.slice(1, -1);
+            }
+            return val;
+        }
+    }
+    return '';
 }
 
 function runApk(args = []) {
@@ -86,6 +119,18 @@ function runApk(args = []) {
 
     fs.copyFileSync(result.dolpPath, path.join(assetDir, 'app.dolp'));
     fs.writeFileSync(path.join(assetDir, 'right_rail.txt'), config.rightRail ? '1' : '0', 'utf8');
+    const hotpatchPort = (config.dev && Number.isInteger(config.dev.port) ? config.dev.port : 9090) + 1;
+    fs.writeFileSync(path.join(assetDir, 'hotpatch_port.txt'), String(hotpatchPort), 'utf8');
+    const hasReleaseKeystore = Boolean(process.env.DANPHE_KEYSTORE_FILE || config.build.keystore);
+    const forceRelease = hasFlag(args, '--release') || config.build.release === true;
+    const useDebug = hasFlag(args, '--debug') || (!forceRelease && !hasReleaseKeystore);
+    const devHostAsset = path.join(assetDir, 'dev_host.txt');
+    const explicitHost = (config.dev && typeof config.dev.host === 'string') ? config.dev.host.trim() : '';
+    const liveHost = forceRelease ? '' : (explicitHost || detectLocalLanIp());
+    fs.writeFileSync(devHostAsset, liveHost, 'utf8');
+    console.log(forceRelease
+        ? '  🔒 Release build: dev_host.txt cleared (zero baked developer IP)'
+        : `  🌐 Live dev_host.txt synced: ${liveHost || '(none)'}:${hotpatchPort}`);
     const apiBaseAsset = path.join(assetDir, 'api_base.txt');
     if (config.apiBase) {
         fs.writeFileSync(apiBaseAsset, config.apiBase, 'utf8');
@@ -118,11 +163,66 @@ function runApk(args = []) {
             fs.rmSync(path.join(assetDir, f), { force: true });
         }
     }
+    const fcmDest = path.join(projectDir, 'app/google-services.json');
+    const projRoot = path.dirname(targetFile);
+    const envGooglePath = process.env.GOOGLE_SERVICES_JSON
+        || readDotEnvKey(projRoot, 'GOOGLE_SERVICES_JSON')
+        || readDotEnvKey(process.cwd(), 'GOOGLE_SERVICES_JSON')
+        || (config.user && config.user.push && config.user.push.googleServices)
+        || '';
+    const fcmCandidates = [
+        envGooglePath ? path.resolve(projRoot, envGooglePath) : null,
+        envGooglePath ? path.resolve(process.cwd(), envGooglePath) : null,
+        path.join(projRoot, 'google-services.json'),
+        path.join(process.cwd(), 'google-services.json')
+    ].filter(Boolean);
+    const fcmSrc = fcmCandidates.find(p => fs.existsSync(p)) || null;
+    const useFcm = Boolean(fcmSrc) || hasFlag(args, '--fcm') || config.build.fcm === true;
+    if (fcmSrc) {
+        fs.copyFileSync(fcmSrc, fcmDest);
+        console.log(`  🔔 Google FCM enabled (synced ${fcmSrc})`);
+    } else if (fs.existsSync(fcmDest)) {
+        fs.rmSync(fcmDest, { force: true });
+    }
+    // 2b. Sync per-project App Icon & Splash Screen from danphe.config.js (ephemeral; restored in finally)
+    const resDrawableDir = path.join(projectDir, 'app/src/main/res/drawable');
+    const resNodpiDir = path.join(projectDir, 'app/src/main/res/drawable-nodpi');
+    const defaultIconXml = path.join(resDrawableDir, 'ic_danphe_launcher.xml');
+    const defaultIconBak = path.join(resDrawableDir, '.ic_danphe_launcher.xml.bak');
+    const customIconPng = path.join(resNodpiDir, 'ic_danphe_launcher.png');
+    const customSplashPng = path.join(resNodpiDir, 'ic_danphe_splash.png');
+    const splashXmlPath = path.join(resDrawableDir, 'danphe_splash.xml');
+    const originalSplashXml = fs.existsSync(splashXmlPath) ? fs.readFileSync(splashXmlPath, 'utf8') : null;
+
+    if (config.icon && fs.existsSync(config.icon)) {
+        fs.mkdirSync(resNodpiDir, { recursive: true });
+        if (fs.existsSync(defaultIconXml)) fs.renameSync(defaultIconXml, defaultIconBak);
+        fs.copyFileSync(config.icon, customIconPng);
+        console.log(`  🎨 Custom App Icon synced (${path.basename(config.icon)})`);
+    }
+    const splashCfg = config.splash || { background: '#0F172A', logo: '' };
+    const hasSplashLogo = Boolean(splashCfg.logo && fs.existsSync(splashCfg.logo));
+    if (hasSplashLogo) {
+        fs.mkdirSync(resNodpiDir, { recursive: true });
+        fs.copyFileSync(splashCfg.logo, customSplashPng);
+    }
+    const splashDrawableRef = hasSplashLogo ? '@drawable/ic_danphe_splash' : '@drawable/ic_danphe_launcher';
+    fs.writeFileSync(splashXmlPath,
+`<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <color android:color="${splashCfg.background || '#0F172A'}" />
+    </item>
+    <item
+        android:width="120dp"
+        android:height="120dp"
+        android:gravity="center"
+        android:drawable="${splashDrawableRef}" />
+</layer-list>
+`, 'utf8');
+    console.log(`  🖼️  Splash Screen configured (bg=${splashCfg.background || '#0F172A'}, logo=${hasSplashLogo ? path.basename(splashCfg.logo) : 'app icon'})`);
     console.log('  ✅ Single-file app.dolp synced (icons/media/wallpapers streamed via C++ Virtual Disk & Server).\n');
 
-    const hasReleaseKeystore = Boolean(process.env.DANPHE_KEYSTORE_FILE || config.build.keystore);
-    const forceRelease = hasFlag(args, '--release') || config.build.release === true;
-    const useDebug = hasFlag(args, '--debug') || (!forceRelease && !hasReleaseKeystore);
     const gradleTask = useDebug ? 'assembleDebug' : 'assembleRelease';
     if (useDebug && !hasFlag(args, '--debug')) {
         console.log('  ℹ️  No DANPHE_KEYSTORE_FILE set — building installable debug-signed APK (pass --release or set DANPHE_KEYSTORE_FILE for release).');
@@ -186,8 +286,10 @@ function runApk(args = []) {
         const versionNameFlag = `-PdanpheVersionName=${config.version || '1.0.0'}`;
         const appNameFlag = `-PdanpheAppName="${config.appName}"`;
         const telecomFlag = useTelecom ? '-Ptelecom=true' : '';
-        const wakeFlag = (hasFlag(args, '--wake') || config.build.wake === true) ? '-Pwake=true' : '';
-        execSync(`${gradlewCmd} ${gradleTask} ${versionFlag} ${appIdFlag} ${versionNameFlag} ${appNameFlag} ${telecomFlag} ${wakeFlag}`.trim(), {
+        const fcmFlag = useFcm ? '-Pfcm=true' : '';
+        const wakeFlag = (hasFlag(args, '--wake') || config.build.wake === true || useFcm) ? '-Pwake=true' : '';
+        const gradleArgs = [gradleTask, versionFlag, appIdFlag, versionNameFlag, appNameFlag, telecomFlag, fcmFlag, wakeFlag].filter(Boolean).join(' ');
+        execSync(`${gradlewCmd} ${gradleArgs}`, {
             cwd: projectDir,
             stdio: 'inherit'
         });
@@ -225,6 +327,22 @@ function runApk(args = []) {
     } catch (err) {
         console.error('❌ Gradle build failed:', err.message);
         process.exit(1);
+    } finally {
+        if (fs.existsSync(fcmDest)) {
+            try { fs.rmSync(fcmDest, { force: true }); } catch (_) {}
+        }
+        if (fs.existsSync(customIconPng)) {
+            try { fs.rmSync(customIconPng, { force: true }); } catch (_) {}
+        }
+        if (fs.existsSync(customSplashPng)) {
+            try { fs.rmSync(customSplashPng, { force: true }); } catch (_) {}
+        }
+        if (fs.existsSync(defaultIconBak)) {
+            try { fs.renameSync(defaultIconBak, defaultIconXml); } catch (_) {}
+        }
+        if (originalSplashXml !== null) {
+            try { fs.writeFileSync(splashXmlPath, originalSplashXml, 'utf8'); } catch (_) {}
+        }
     }
 }
 

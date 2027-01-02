@@ -64,9 +64,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var formControlBinder: FormControlBinder
     private lateinit var typographyBinder: TypographyBinder
     private lateinit var mediaViewBinder: MediaViewBinder
-    private var wakeLock: PowerManager.WakeLock? = null
     private val routePageViews = mutableMapOf<Int, MutableMap<Int, MutableList<View>>>()
     private val activeRoutePage = mutableMapOf<Int, Int>()
+    private val rightRailByPage = mutableMapOf<Int, Boolean>()
+    private var appRightRailDefault: Boolean = true
     private val navHistory = ArrayDeque<Pair<Int, Int>>()
     private val registeredRouteRegs = mutableSetOf<Int>()
     private val defaultAppBars = mutableListOf<View>()
@@ -82,6 +83,7 @@ class MainActivity : AppCompatActivity() {
     private var relayDriver: TitanRelayDriver? = null
     private var mediaRingDriver: MediaRingDriver? = null
     private var mediaFileDriver: MediaFileDriver? = null
+    private var virtualDiskDriver: org.danphe.nativepro.drivers.VirtualDiskDriver? = null
     private lateinit var mainScrollView: ScrollView
     private lateinit var appBarContainer: LinearLayout
     private lateinit var tabBarContainer: LinearLayout
@@ -90,13 +92,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Acquire WakeLock to keep CPU running when screen is off (for VoIP/background tasks)
-        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = powerManager.newWakeLock(
-            PowerManager.PARTIAL_WAKE_LOCK,
-            "DanpheNativePro::WakeLock"
-        )
-        wakeLock?.acquire()
+        // Low-battery policy (<2% background): NO permanent Activity PARTIAL_WAKE_LOCK.
+        // Active VoIP calls (TitanCallKeepalive), file pipes (TitanFastFilePipe), and wake alerts (TitanWakeService)
+        // acquire bounded wake locks only while actively running.
 
         viewFactory = ProViewFactory(this)
         formControlBinder = FormControlBinder(this, formSlotsByReg)
@@ -123,15 +121,8 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
         }
 
-        val scrollView = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
-            isFillViewport = true
-            setBackgroundColor(Color.TRANSPARENT)
-        }
+        val scrollFrame = FrameLayout(this).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) }
+        val scrollView = org.danphe.nativepro.ui.PullRefreshScrollView(this).apply { layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT); isFillViewport = true; setBackgroundColor(Color.TRANSPARENT) }
         mainScrollView = scrollView
 
         rootContainer = LinearLayout(this).apply {
@@ -152,9 +143,8 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
         }
 
-        shellContainer.addView(appBarContainer)
-        shellContainer.addView(scrollView)
-        shellContainer.addView(tabBarContainer)
+        scrollFrame.addView(scrollView); scrollView.attachRegisterRefresh(scrollFrame)
+        shellContainer.addView(appBarContainer); shellContainer.addView(scrollFrame); shellContainer.addView(tabBarContainer)
         val utilityBar = org.danphe.nativepro.ui.ShellChromeHelper.dockUtilityBar(this, shellContainer, tabBarContainer) { viewFactory.dp(it) }
         setContentView(shellContainer)
         val initialDolp = org.danphe.nativepro.ui.DolpPasteLoader.loadStartupDolpBytes(this)
@@ -174,6 +164,7 @@ class MainActivity : AppCompatActivity() {
                 postDevLog("PREV_CRASH: " + crashFile.readText().take(900))
                 crashFile.delete()
             }
+            org.danphe.nativepro.ui.ShellChromeHelper.reportLastExitReason(this)
         } catch (_: Throwable) {}
         try { httpDriver = HttpDriver(this).apply { initialize() } } catch (e: Throwable) { Log.e("DanphePro", "Http init: ${e.message}") }
         loadBinaryLayout()
@@ -203,7 +194,7 @@ class MainActivity : AppCompatActivity() {
         try { TorchDriver(this).initialize() } catch (e: Throwable) { Log.e("DanphePro", "Torch init: ${e.message}") }
         try { HapticDriver(this).initialize() } catch (e: Throwable) { Log.e("DanphePro", "Haptic init: ${e.message}") }
         try { AudioDriver(this).initialize() } catch (e: Throwable) { Log.e("DanphePro", "Audio init: ${e.message}") }
-        try { org.danphe.nativepro.drivers.SfxDriver(this).initialize() } catch (_: Throwable) {}
+        try { org.danphe.nativepro.drivers.SfxDriver(this).initialize(); org.danphe.nativepro.os.TitanUniversalBridge.init(this) } catch (_: Throwable) {}
         try { DisplayDriver(this).initialize() } catch (e: Throwable) { Log.e("DanphePro", "Display init: ${e.message}") }
         try { CameraDriver(this).initialize() } catch (e: Throwable) { Log.e("DanphePro", "Camera init: ${e.message}") }
         try { IntentDriver(this).initialize() } catch (e: Throwable) { Log.e("DanphePro", "Intent init: ${e.message}") }
@@ -226,6 +217,7 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Throwable) { Log.e("DanphePro", "DeviceManager init: ${e.message}") }
         try {
             StorageDriver(this).initialize()
+            virtualDiskDriver = org.danphe.nativepro.drivers.VirtualDiskDriver(this).apply { initialize() }
         } catch (e: Throwable) { Log.e("DanphePro", "Storage init: ${e.message}") }
         try { NotificationDriver(this).initialize() } catch (e: Throwable) { Log.e("DanphePro", "Notification init: ${e.message}") }
         try { batteryDriver = BatteryDriver(this).apply { start() } } catch (e: Throwable) { Log.e("DanphePro", "Battery init: ${e.message}") }
@@ -239,6 +231,9 @@ class MainActivity : AppCompatActivity() {
         try { requestHardwarePermissions() } catch (_: Throwable) {}
         try { TitanMetaLoader.hydrateSavedFormsFromCppDisk(formSlotsByReg) } catch (_: Throwable) {}
         postDevLog("BOOT_4_DRIVERS_DONE")
+        org.danphe.nativepro.drivers.NotificationDriver.applyLaunchRoute(intent)
+        org.danphe.nativepro.services.TitanWakeService.startIfDeclared(this)
+        org.danphe.nativepro.services.OemBatterySetupHelper.onActivityResumed(this)
 
         try {
             org.danphe.nativepro.bus.TitanHotpatchReceiver.onReloadRequested = { newLayout, newMeta ->
@@ -252,7 +247,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        wakeLock?.release()
         batteryDriver?.stop()
         sensorDriver?.stop()
         locationDriver?.stopListening()
@@ -261,6 +255,7 @@ class MainActivity : AppCompatActivity() {
         relayDriver?.stop()
         mediaRingDriver?.stopPipeline()
         mediaFileDriver?.release()
+        virtualDiskDriver?.close()
         TitanBus.unbindOwner("MainActivity.mediaPicker")
         org.danphe.nativepro.bus.TitanHotpatchReceiver.stopHotpatchClient()
     }
@@ -280,6 +275,7 @@ class MainActivity : AppCompatActivity() {
             org.danphe.nativepro.ui.CapabilityGateHelper.clear()
             org.danphe.nativepro.ui.CapabilityGateHelper.setHttpDriver(httpDriver)
             activeRoutePage.clear()
+            rightRailByPage.clear()
             navHistory.clear()
             defaultAppBars.clear()
             defaultTabBars.clear()
@@ -288,34 +284,35 @@ class MainActivity : AppCompatActivity() {
             org.danphe.nativepro.ui.NavHighlight.clear()
             org.danphe.nativepro.layout.DolphinThemeEngine.resetBindings()
             org.danphe.nativepro.bus.TitanHotpatchReceiver.clearViews()
-
             val parsedDolp = if (customLayoutBytes == null && customMetaBytes == null) {
-                val dolpBytes = org.danphe.nativepro.ui.DolpPasteLoader.loadStartupDolpBytes(this) ?: return
-                org.danphe.nativepro.ui.NativeRightRail.setEnabled(isRightRailConfigEnabled(dolpBytes))
-                org.danphe.nativepro.drivers.TitanCppDiskBridge.ensureLoaded()
-                org.danphe.nativepro.drivers.TitanCppDiskBridge.nativeParseDolp(dolpBytes)
+                org.danphe.nativepro.bus.TitanHotpatchReceiver.loadCachedBundle(this) ?: run {
+                    val dolpBytes = org.danphe.nativepro.ui.DolpPasteLoader.loadStartupDolpBytes(this)
+                    if (dolpBytes != null) {
+                        appRightRailDefault = isRightRailConfigEnabled(dolpBytes)
+                        org.danphe.nativepro.ui.NativeRightRail.setEnabled(appRightRailDefault)
+                        org.danphe.nativepro.drivers.TitanCppDiskBridge.ensureLoaded()
+                        org.danphe.nativepro.drivers.TitanCppDiskBridge.nativeParseDolp(dolpBytes)
+                    } else null
+                }
             } else null
-
             val layoutBytes = customLayoutBytes ?: parsedDolp?.get(0) ?: return
             val compCount = layoutBytes.size / 24
-            val metaList = TitanMetaLoader.loadComponentMeta(customMetaBytes ?: parsedDolp?.get(1))
-
+            val resolvedMetaBytes = customMetaBytes ?: parsedDolp?.get(1)
+            if (customLayoutBytes == null && resolvedMetaBytes != null) org.danphe.nativepro.bus.TitanHotpatchReceiver.setInitialBundleHash(layoutBytes, resolvedMetaBytes)
+            org.danphe.nativepro.layout.TitanListAdapter.loadSeedBlock(resolvedMetaBytes)
+            val metaList = TitanMetaLoader.loadComponentMeta(resolvedMetaBytes)
             val isWide = resources.configuration.screenWidthDp >= 600 ||
                          resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-
             class HierarchyNode(val view: View, val header: ComponentHeader24, var remainingChildren: Int)
             val stack = ArrayDeque<HierarchyNode>()
             val topRoots = mutableListOf<View>()
             var skipUntilIndex = -1
-
             for (i in 0 until compCount) {
                 if (i <= skipUntilIndex) continue
                 val header = ComponentHeader24.decode(layoutBytes, i * 24)
                 val meta = if (i < metaList.size) metaList[i] else null
-                
                 // Skip rendering option (0x39) children - they're data for parent select (0x38)
                 if (header.opcode == 0x39) { skipUntilIndex = TitanMetaLoader.subtreeEnd(layoutBytes, compCount, i) - 1; continue }
-
                 // 1. Container instantiation: If relative/stack, use FrameLayout for absolute overlays;
                 // if inline text element (span/p/h1..h6/a) has children, wrap in horizontal LinearLayout so parentStack never drifts
                 val isInlineTextContainer = header.childCount > 0 && (header.opcode in 0x11..0x18 || header.opcode == 0x27)
@@ -337,27 +334,22 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     viewFactory.createView(header, meta?.gridCols ?: 0)
                 }
-
                 // Register view in hotpatch registry by both index and register address
                 org.danphe.nativepro.bus.TitanHotpatchReceiver.registerView(i, header.regAddress, view)
-
                 // 2. Display Hidden & Z-Index Layering
                 meta?.let { if (it.isHidden == 1) view.visibility = View.GONE; if (it.zIndex > 0) view.translationZ = viewFactory.dp(it.zIndex).toFloat() }
-
                 // 3. Responsive Orientation Override for Tablets
                 if (isWide && meta != null && meta.mdDir >= 0 && view is LinearLayout) view.orientation = if (meta.mdDir == 1) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-                
                 // 4. DolphinCSS FX Surfaces, Gradients and Animations
                 if (meta != null && (meta.gradDir > 0 || meta.fxMode > 0 || meta.animType > 0)) {
                     viewFactory.applyGradientAndAnimation(view, header, meta.gradDir, meta.gradFromColorId, meta.gradFromShade, meta.gradToColorId, meta.gradToShade, meta.animType, meta.durationMs, meta.fxMode)
                 }
                 // 4b. Transform & Typography
+                val parentIsButton = stack.any { it.header.opcode == 0x20 }
                 viewFactory.applyMetaTransforms(view, meta, header)
-                org.danphe.nativepro.ui.A11yBinder.apply(view, meta, viewFactory.dp(48))
-
+                org.danphe.nativepro.ui.A11yBinder.apply(view, meta, viewFactory.dp(48), enforceMinTouch = !parentIsButton)
                 // 5. Text & Content Binding with 100% Tailwind Typography
                 // (typography logic lives in ui/TypographyBinder.kt â€” Rule 1)
-
                 if (org.danphe.nativepro.ui.panel.PanelViewBinder.bind(view, meta, header, httpDriver)) {
                     // Configured 0x58..0x5E Generic Panel / DrawVM native view
                 } else if (view is org.danphe.nativepro.vector.ThorVGCanvasView) {
@@ -380,47 +372,38 @@ class MainActivity : AppCompatActivity() {
                         is android.widget.CheckBox -> {
                             formControlBinder.bindCheckBox(view, meta, header)
                         }
-                        
                         is android.widget.RadioButton -> {
                             formControlBinder.bindRadioButton(view, meta, header)
                         }
-                        
                         is androidx.appcompat.widget.SwitchCompat -> {
                             formControlBinder.bindSwitch(view, meta, header)
                         }
-                        
                         is android.widget.SeekBar -> {
                             formControlBinder.bindSeekBar(view, meta, header)
                         }
-                        
                         // Spinner (dropdown/select) - Parse children as options
                         is android.widget.Spinner -> {
                             val options = TitanMetaLoader.collectSelectOptions(layoutBytes, compCount, metaList, i, header.childCount)
                             if (options.isNotEmpty()) formControlBinder.bindSpinner(view, options, meta, header)
                         }
-                        
                         // Embedded WebView (OAuth / Payment / Web Page - opcode 0x3A)
                         is android.webkit.WebView -> {
                             org.danphe.nativepro.ui.WebViewBinder.bind(view, meta, header)
                         }
-
                         // Universal OpenGL ES 3.0 GPU Canvas (LiDAR / Gaming / Shaders - opcode 0x3B)
                         is org.danphe.nativepro.gl.TitanGlSurfaceView -> {
                             view.configure(header.regAddress, meta.targetSlot)
                         }
-
                         // EditText (includes date, time pickers)
                         is EditText -> {
                             formControlBinder.bindEditText(view, meta, header)
                         }
-                        
                         // Color Picker Button
                         is android.widget.Button -> {
                             if (header.opcode == 0x48) {
                                 formControlBinder.bindColorPicker(view, meta, header)
                             }
                         }
-                        
                         is TextView -> {
                             val tTrim = meta.text.trim()
                             val looksLikeSvgPath = tTrim.length > 2 &&
@@ -429,7 +412,7 @@ class MainActivity : AppCompatActivity() {
                             val isIconCandidate = header.opcode == 0x23 || looksLikeSvgPath
                             if (isIconCandidate) {
                                 val tint = if (meta.textColorId > 0) viewFactory.resolvePaletteColor(meta.textColorId, meta.textShade) else Color.WHITE
-                                val sizePx = if (header.width in 1..0xFFFD && header.height in 1..0xFFFD) Math.min(viewFactory.dp(header.width), viewFactory.dp(header.height)) else if (meta.fontSizeSp > 0) viewFactory.dp(meta.fontSizeSp + 6) else viewFactory.dp(24)
+                                val sizePx = if (header.width in 1..0xFFEF && header.height in 1..0xFFEF) Math.min(viewFactory.dp(header.width), viewFactory.dp(header.height)) else if (meta.fontSizeSp > 0) viewFactory.dp(meta.fontSizeSp + 6) else viewFactory.dp(24)
                                 val iconDrawable = DanpheIconEngine.getIconDrawable(this, meta.text, tint, sizePx)
                                 if (iconDrawable != null) {
                                     view.text = ""
@@ -442,12 +425,17 @@ class MainActivity : AppCompatActivity() {
                             } else {
                                 view.text = meta.text
                             }
-                            typographyBinder.apply(view, meta)
-
+                            typographyBinder.apply(view, meta, stack.peek()?.view)
+                            if (parentIsButton && meta.textAlign == 0) {
+                                view.gravity = Gravity.CENTER
+                            }
                             // Dynamic Live Register Subscriptions (Integer & String Highway)
+                            // Never subscribe route-only ("page:") static text nodes to the route register (e.g. reg=10),
+                            // otherwise switching pages overwrites every static label with "1" / "0".
                             val rxReg = if (meta.targetReg > 0) meta.targetReg else header.regAddress
                             val rxSlot = meta.targetSlot
-                            if (rxReg > 0) {
+                            val isRouteOnlyText = meta.action.startsWith("page:")
+                            if (rxReg > 0 && !isRouteOnlyText) {
                                 if (meta.targetReg > 0) { view.setTag(0x7F000045, (rxReg shl 8) or rxSlot); if (rxSlot > 0) formSlotsByReg.getOrPut(rxReg) { mutableSetOf() }.add(rxSlot) }
                                 TitanBus.rxSticky(rxReg, rxSlot) { value ->
                                     view.post {
@@ -464,7 +452,7 @@ class MainActivity : AppCompatActivity() {
                         is ViewGroup -> {
                             if (header.childCount == 0) {
                                 val tint = if (meta.textColorId > 0) viewFactory.resolvePaletteColor(meta.textColorId, meta.textShade) else Color.WHITE
-                                val sizePx = if (header.width in 1..0xFFFD && header.height in 1..0xFFFD) Math.min(viewFactory.dp(header.width), viewFactory.dp(header.height)) else if (meta.fontSizeSp > 0) viewFactory.dp(meta.fontSizeSp + 6) else viewFactory.dp(24)
+                                val sizePx = if (header.width in 1..0xFFEF && header.height in 1..0xFFEF) Math.min(viewFactory.dp(header.width), viewFactory.dp(header.height)) else if (meta.fontSizeSp > 0) viewFactory.dp(meta.fontSizeSp + 6) else viewFactory.dp(24)
                                 val iconDrawable = DanpheIconEngine.getIconDrawable(this, meta.text, tint, sizePx)
                                 if (iconDrawable != null) {
                                     val iv = ImageView(this).apply {
@@ -473,13 +461,17 @@ class MainActivity : AppCompatActivity() {
                                     org.danphe.nativepro.layout.DolphinThemeEngine.registerReadableIcon(iv)
                                     view.addView(iv)
                                 } else {
+                                    val isInButton = header.opcode == 0x20 || parentIsButton
+                                    if (isInButton && view is LinearLayout) {
+                                        view.gravity = android.view.Gravity.CENTER
+                                    }
                                     val tv = TextView(this).apply {
                                         text = meta.text
-                                        typographyBinder.apply(this, meta)
-                                        if (header.opcode == 0x20 && meta.textAlign == 0) {
+                                        typographyBinder.apply(this, meta, view)
+                                        if (isInButton && meta.textAlign == 0) {
                                             gravity = android.view.Gravity.CENTER
                                         }
-                                        if (header.opcode == 0x20 && !meta.text.contains('\n') && header.height == ComponentHeader24.WRAP_CONTENT) {
+                                        if (isInButton && !meta.text.contains('\n') && header.height == ComponentHeader24.WRAP_CONTENT) {
                                             maxLines = 1
                                             ellipsize = android.text.TextUtils.TruncateAt.END
                                         }
@@ -487,7 +479,7 @@ class MainActivity : AppCompatActivity() {
                                             ViewGroup.LayoutParams.WRAP_CONTENT,
                                             ViewGroup.LayoutParams.WRAP_CONTENT
                                         ).apply {
-                                            if (header.opcode == 0x20) gravity = android.view.Gravity.CENTER
+                                            if (isInButton) gravity = android.view.Gravity.CENTER
                                         }
                                     }
                                     view.addView(tv)
@@ -495,7 +487,7 @@ class MainActivity : AppCompatActivity() {
                             } else if (isInlineTextContainer && meta.text.isNotBlank()) {
                                 val tv = TextView(this).apply {
                                     text = meta.text
-                                    typographyBinder.apply(this, meta)
+                                    typographyBinder.apply(this, meta, view)
                                     layoutParams = LinearLayout.LayoutParams(
                                         ViewGroup.LayoutParams.WRAP_CONTENT,
                                         ViewGroup.LayoutParams.WRAP_CONTENT
@@ -506,10 +498,10 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 } else if (view is TextView && meta != null) {
-                    typographyBinder.apply(view, meta)
+                    typographyBinder.apply(view, meta, stack.peek()?.view)
                     val rxReg = if (meta.targetReg > 0) meta.targetReg else header.regAddress
                     val rxSlot = meta.targetSlot
-                    if (rxReg > 0) {
+                    if (rxReg > 0 && !meta.action.startsWith("page:")) {
                         TitanBus.rxStringSticky(rxReg, rxSlot) { str ->
                             view.post { view.text = str }
                         }
@@ -525,16 +517,16 @@ class MainActivity : AppCompatActivity() {
                         TitanBus.rxKeySticky(0, keyName) { str -> view.post { view.text = str } }
                     }
                 }
-
                 // 6. Button & Click Wire Transmitter (never make page containers or key-bound display nodes clickable!)
                 val isPageContainer = meta != null && meta.action.startsWith("page:")
                 val isKeyDisplay = meta != null && meta.action.startsWith("key:")
                 val isGestureOnly = meta != null && meta.action.startsWith("gesture:")
+                val isVdiskTail = meta != null && meta.action.startsWith("vdisk:tail:")
                 if (meta != null && (meta.action.contains("can:") || meta.action.contains("roles:"))) org.danphe.nativepro.ui.CapabilityGateHelper.register(view, meta.action, meta.isHidden != 0)
                 val isCapOnly = meta != null && (meta.action.startsWith("can:") || meta.action.startsWith("roles:")) && meta.targetReg == 0 && !meta.action.contains("tx:") && !meta.action.startsWith("post:") && !meta.action.startsWith("fetch:")
                 // Pure RX mirror (`<span rx={u.name}>`, no action/val) is read-only: clicking it fired tx(reg,slot,1) → text "1"
                 val isRxDisplayOnly = meta != null && meta.action.isEmpty() && meta.targetVal == -1 && header.opcode != 0x20 && header.opcode != 0x27 && view !is android.widget.Button
-                if (meta != null && view !is EditText && !isPageContainer && !isKeyDisplay && !isCapOnly && !isRxDisplayOnly && header.opcode != 0x32 && header.opcode != 0x36 && stack.peek()?.header?.opcode != 0x20 && (meta.targetReg > 0 || meta.action.isNotEmpty())) {
+                if (meta != null && view !is EditText && view !is android.widget.CompoundButton && !isPageContainer && !isKeyDisplay && !isVdiskTail && !isCapOnly && !isRxDisplayOnly && header.opcode != 0x32 && header.opcode != 0x36 && stack.peek()?.header?.opcode != 0x20 && (meta.targetReg > 0 || meta.action.isNotEmpty())) {
                     if (!isGestureOnly && header.opcode != 0x37) {
                         view.isClickable = true
                         view.isFocusable = true
@@ -557,13 +549,11 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
-                    
                     // Delegate all click & gesture actions to unified ActionHandler SSOT
                     val actionHandler = org.danphe.nativepro.ui.ActionHandler(this)
                     val executeAction: () -> Unit = {
                         actionHandler.handleClickAction(view, meta, httpDriver, cardViewsByReg, formSlotsByReg)
                     }
-                    
                     val isPassiveMeta = isGestureOnly || header.opcode == 0x37 || meta.action.startsWith("anim:") || meta.action.startsWith("logic:")
                     if (!isPassiveMeta) {
                         viewFactory.applyTouchFeedback(view, header.radius)
@@ -574,11 +564,14 @@ class MainActivity : AppCompatActivity() {
                 if (meta != null && meta.isHidden != 0) view.visibility = View.GONE
                 if (meta != null && meta.action.startsWith("logic:")) { view.visibility = View.GONE; org.danphe.nativepro.bus.TitanLogicVM.registerReactive(meta.action) }
                 else if (meta != null && meta.action.startsWith("anim:")) org.danphe.nativepro.ui.TitanAnimator.bind(view, meta, header)
-
                 // 7. Nested Page Block Registration (supports root + slot-keyed drawers/banners + nested routes)
                 if (meta != null && meta.pageNum >= 0) {
                     val rawRouteReg = if (meta.targetReg > 0) meta.targetReg else 10
                     val canonicalReg = if (rawRouteReg == RegSymbols.REG_TAB_CTRL) 10 else rawRouteReg
+                    if (canonicalReg == 10) {
+                        if (meta.action.contains("rightrail:off")) rightRailByPage[meta.pageNum] = false
+                        else if (meta.action.contains("rightrail:on")) rightRailByPage[meta.pageNum] = true
+                    }
                     val rxSlot = if (canonicalReg == 10) 0 else meta.targetSlot
                     val routeKey = if (canonicalReg != 10 && rxSlot > 0) (canonicalReg shl 8) or (rxSlot and 0xFF) else canonicalReg
                     routePageViews
@@ -598,7 +591,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-
                 // 8. Hierarchical Parent-Child Tree Assembly with Pinned AppBar/TabBar & NativeLeftDrawer (<aside> 0x1E)
                 val isPinnedAppBar = header.opcode == 0x25
                 val isPinnedTabBar = header.opcode == 0x26
@@ -658,13 +650,11 @@ class MainActivity : AppCompatActivity() {
                         } else if (parentView is FrameLayout) {
                             val flp = (view.layoutParams as? FrameLayout.LayoutParams)
                                 ?: FrameLayout.LayoutParams(view.layoutParams)
-
                             var g = 0
                             var ml = 0
                             var mt = 0
                             var mr = 0
                             var mb = 0
-
                             if (meta != null) {
                                 if (meta.left != -9999) {
                                     g = g or Gravity.START
@@ -695,7 +685,6 @@ class MainActivity : AppCompatActivity() {
                         } else if (parentView is LinearLayout) {
                             val lp = (view.layoutParams as? LinearLayout.LayoutParams)
                                 ?: LinearLayout.LayoutParams(view.layoutParams)
-
                             if (parentView.orientation == LinearLayout.HORIZONTAL) {
                                 val parentBoundedW = (parentHeader != null && parentHeader.width != ComponentHeader24.WRAP_CONTENT) ||
                                     parentView.layoutParams?.width == ViewGroup.LayoutParams.MATCH_PARENT ||
@@ -731,16 +720,7 @@ class MainActivity : AppCompatActivity() {
                             }
                             // Responsive Width Override for Wide Screens / Tablets / EV Dash
                             if (isWide && meta != null && meta.mdWidth > 0) {
-                                lp.width = when (meta.mdWidth) {
-                                    ComponentHeader24.MATCH_PARENT -> ViewGroup.LayoutParams.MATCH_PARENT
-                                    ComponentHeader24.WRAP_CONTENT -> ViewGroup.LayoutParams.WRAP_CONTENT
-                                    0xFFF0 -> (resources.displayMetrics.widthPixels * 0.5f).toInt()
-                                    0xFFF1 -> (resources.displayMetrics.widthPixels * 0.333f).toInt()
-                                    0xFFF2 -> (resources.displayMetrics.widthPixels * 0.666f).toInt()
-                                    0xFFF3 -> (resources.displayMetrics.widthPixels * 0.25f).toInt()
-                                    0xFFF4 -> (resources.displayMetrics.widthPixels * 0.75f).toInt()
-                                    else -> viewFactory.dp(meta.mdWidth)
-                                }
+                                lp.width = viewFactory.resolveWidthPx(meta.mdWidth)
                             }
                             if (parentHeader != null && parentHeader.gap > 0 && parentView.childCount > 0) {
                                 if (parentView.orientation == LinearLayout.HORIZONTAL) {
@@ -753,7 +733,6 @@ class MainActivity : AppCompatActivity() {
                         } else if (parentView is android.widget.GridLayout) {
                             viewFactory.applyGridChildLayout(view, parentView, meta, header, parentHeader)
                         }
-
                         // If parent is clickable button, prevent non-interactive child from stealing touches
                         if (parentView.isClickable && view !is EditText && (parentHeader?.opcode == 0x20 || meta == null || (meta.targetReg == 0 && meta.action.isEmpty()))) {
                             view.isClickable = false
@@ -763,6 +742,28 @@ class MainActivity : AppCompatActivity() {
                             view.setOnLongClickListener(null)
                         }
                         viewFactory.addChildToParent(parentView, view, parentHeader)
+                        if (view.tag == "danphe_flip_back" && !parentView.isLongClickable) {
+                            val sReg = if (parentHeader != null && parentHeader.regAddress > 0) parentHeader.regAddress else 0
+                            org.danphe.nativepro.ui.BulkSelectionManager.registerSelectableView(parentView, sReg, "")
+                            val longPressAction = View.OnLongClickListener {
+                                org.danphe.nativepro.ui.BulkSelectionManager.onViewLongPressed(parentView, sReg, "")
+                                true
+                            }
+                            parentView.isLongClickable = true
+                            parentView.setOnLongClickListener(longPressAction)
+                            fun attachFaceLongPress(v: View) {
+                                if (v.tag == "danphe_flip_back") return
+                                if (v is EditText || v is android.widget.Button || (v is ViewGroup && v.hasOnClickListeners() && v != parentView && v.childCount == 1 && v.getChildAt(0) is TextView)) return
+                                v.isLongClickable = true
+                                v.setOnLongClickListener(longPressAction)
+                                if (v is ViewGroup) {
+                                    for (ci in 0 until v.childCount) attachFaceLongPress(v.getChildAt(ci))
+                                }
+                            }
+                            for (ci in 0 until parentView.childCount) {
+                                attachFaceLongPress(parentView.getChildAt(ci))
+                            }
+                        }
                     }
                     if (parentNode != null) {
                         parentNode.remainingChildren--
@@ -785,7 +786,6 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     topRoots.add(view)
                 }
-
                 if ((header.opcode == 0x36 || header.opcode == 0x25 || header.opcode == 0x26 || header.opcode == 0x3C) && view is ViewGroup) {
                     val cReg = if (meta != null && meta.targetReg > 0) meta.targetReg else header.regAddress
                     if (cReg > 0) {
@@ -809,12 +809,10 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-
                 // Global Framework Rule: Long-press on any standalone <card> (0x36) or DB-bound <div> (0x10)
                 // flips <appbar> (0x25) into Bulk Selection Mode and enables DB-level Delete.
                 val isStandaloneSelectable = view is ViewGroup &&
-                    !isPageContainer &&
-                    (header.opcode == 0x36 || (header.opcode == 0x10 && meta != null && meta.targetReg > 0 && meta.pageNum < 0))
+                    (header.opcode == 0x36 || (!isPageContainer && header.opcode == 0x10 && meta != null && meta.targetReg > 0 && meta.pageNum < 0))
                 if (isStandaloneSelectable) {
                     val sReg = if (meta != null && meta.targetReg > 0) meta.targetReg else header.regAddress
                     val dbKey = if (meta != null && meta.action.startsWith("key:")) meta.action.substring(4).trim() else ""
@@ -825,7 +823,6 @@ class MainActivity : AppCompatActivity() {
                         true
                     }
                 }
-
                 if (header.opcode == 0x32 && view is androidx.recyclerview.widget.RecyclerView) {
                     val listReg = if (meta != null && meta.targetReg > 0) meta.targetReg else header.regAddress
                     val (subHeaders, subMetas, endIdx) = TitanMetaLoader.buildListTemplates(layoutBytes, compCount, metaList, i, header.childCount)
@@ -837,6 +834,10 @@ class MainActivity : AppCompatActivity() {
                     }
                     val adapter = TitanListAdapter(this, viewFactory, listReg, subHeaders, subMetas)
                     view.adapter = adapter
+                    if (meta != null && meta.action.startsWith("collection:")) {
+                        val colName = meta.action.substring("collection:".length).substringBefore("|").substringBefore(":").trim()
+                        if (colName.isNotEmpty()) TitanListAdapter.registerCollection(colName, adapter)
+                    }
                     val gridN = viewFactory.resolveGridCols(meta)
                     if (gridN in 2..12) view.layoutManager = androidx.recyclerview.widget.GridLayoutManager(this, gridN)
                     if (listReg > 0) {
@@ -854,12 +855,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-
             for (root in topRoots) {
                 rootContainer.addView(root)
             }
             org.danphe.nativepro.layout.DolphinThemeEngine.attachShellBackdrops(topRoots, layoutBytes, metaList)
             org.danphe.nativepro.ui.RouteLifecycleHelper.triggerInitialFetches(activeRoutePage, httpDriver)
+            org.danphe.nativepro.ui.NativeRightRail.setEnabled(rightRailByPage[activeRoutePage[10] ?: 0] ?: appRightRailDefault)
             val routes10 = routePageViews[10]?.entries?.sortedBy { it.key }?.joinToString(",") { "${it.key}:${it.value.size}" } ?: "none"
             postDevLog("LAYOUT_OK custom=${customLayoutBytes != null} comps=$compCount meta=${metaList.size} roots=${topRoots.size} pages10=[$routes10] active=${activeRoutePage[10] ?: 0}")
             Log.i("DanphePro", "Rendered $compCount native components in hierarchical tree at 120 FPS!")
@@ -868,7 +869,6 @@ class MainActivity : AppCompatActivity() {
             Log.e("DanphePro", "Error rendering layout: ${e.message}", e)
         }
     }
-
     private fun switchRoutePage(routeReg: Int, targetPage: Int, pushHistory: Boolean = true) {
         val canonicalReg = if (routeReg == RegSymbols.REG_TAB_CTRL) 10 else routeReg
         runOnUiThread {
@@ -916,6 +916,7 @@ class MainActivity : AppCompatActivity() {
                     val hasCustomTabBar = org.danphe.nativepro.ui.RouteLifecycleHelper.hasVisibleInParent(canonicalReg, targetPage, tabBarContainer)
                     defaultAppBars.forEach { it.visibility = if (hasCustomAppBar) View.GONE else View.VISIBLE }
                     defaultTabBars.forEach { it.visibility = if (hasCustomTabBar) View.GONE else View.VISIBLE }
+                    org.danphe.nativepro.ui.NativeRightRail.setEnabled(rightRailByPage[targetPage] ?: appRightRailDefault)
                 }
             }
             TitanBus.tx(RegSymbols.REG_NAV_STATUS, 0, targetPage)
@@ -923,7 +924,6 @@ class MainActivity : AppCompatActivity() {
             TitanBus.tx(RegSymbols.REG_NAV_STATUS, 2, if (navHistory.isNotEmpty()) 1 else 0)
         }
     }
-
     private fun popRouteHistory(): Boolean {
         if (org.danphe.nativepro.ui.ShellChromeHelper.closeTopOverlayIfOpen()) return true
         val openDrawer = activeRoutePage.entries.firstOrNull { it.key != 10 && it.value == 1 }?.key
@@ -936,7 +936,6 @@ class MainActivity : AppCompatActivity() {
         switchRoutePage(prevReg, prevPage, pushHistory = false)
         return true
     }
-
     private fun setupOptocouplerNavigation() {
         TitanBus.rx(RegSymbols.REG_TAB_CTRL, 0) { targetPage ->
             switchRoutePage(10, targetPage, pushHistory = true)
@@ -956,7 +955,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
-
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (!popRouteHistory()) {
@@ -964,11 +962,8 @@ class MainActivity : AppCompatActivity() {
             super.onBackPressed()
         }
     }
-
     private val HARDWARE_PERMS_REQUEST_CODE = HardwarePermissionGate.REQUEST_CODE
-
     private fun requestHardwarePermissions() = HardwarePermissionGate.request(this)
-
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == HARDWARE_PERMS_REQUEST_CODE) {
@@ -977,18 +972,15 @@ class MainActivity : AppCompatActivity() {
             try { sensorDriver?.initialize() } catch (_: Throwable) {}
         }
     }
-
     fun handleCardCrudAction(action: String) =
         org.danphe.nativepro.ui.ShellChromeHelper.handleCardCrudAction(this, action, cardViewsByReg, formSlotsByReg)
-
     private fun setupScrollTelemetry(scrollView: ScrollView) =
         org.danphe.nativepro.ui.ShellChromeHelper.setupScrollTelemetry(scrollView, rootContainer)
-
     override fun onNewIntent(intent: android.content.Intent?) {
         super.onNewIntent(intent)
+        org.danphe.nativepro.drivers.NotificationDriver.applyLaunchRoute(intent)
         intent?.data?.let { uri -> org.danphe.nativepro.ui.DolpPasteLoader.handleIncomingUri(this, uri) }
     }
-
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -996,4 +988,4 @@ class MainActivity : AppCompatActivity() {
         if (org.danphe.nativepro.drivers.TitanVdiskManager.onActivityResult(this, requestCode, resultCode, data)) return
         org.danphe.nativepro.ui.ShellChromeHelper.handlePickedMedia(this, requestCode, resultCode, data)
     }
-}
+}

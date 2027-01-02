@@ -383,7 +383,8 @@ function mount(vnode, engine) {
   let txAddr = txRes && txRes.reg ? txRes.reg : (props.tx !== undefined ? props.tx : (props['data-tx'] !== undefined ? props['data-tx'] : null));
   let txSlot = txRes ? txRes.slot : (props.slot !== undefined ? Number(props.slot) : (props['data-slot'] !== undefined ? Number(props['data-slot']) : 0));
 
-  const actionProp = props.action || props['data-action'];
+  // `act` is the official directive attribute (register-plan/12); legacy `action` remains an accepted alias.
+  const actionProp = props.action || props.act || props['data-act'] || props['data-action'];
 
   // Auto-normalize legacy action="bus:0x3010" or "bus:512" directly into 16-bit register tx!
   if ((txAddr === null || txAddr === undefined) && typeof actionProp === 'string' && actionProp.startsWith('bus:')) {

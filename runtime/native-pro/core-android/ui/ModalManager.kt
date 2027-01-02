@@ -63,9 +63,10 @@ object ModalManager {
         Thread {
             try {
                 val ctx = activityRef?.get() ?: return@Thread
-                val host = ctx.assets.open("dev_host.txt").bufferedReader().use { it.readText().trim() }
+                val host = org.danphe.nativepro.bus.TitanNetworkUtils.getHostIps(ctx).firstOrNull() ?: ""
+                val httpPort = org.danphe.nativepro.bus.TitanNetworkUtils.getHttpPort(ctx)
                 if (host.isEmpty()) return@Thread
-                val conn = java.net.URL("http://$host:9090/log").openConnection() as java.net.HttpURLConnection
+                val conn = java.net.URL("http://$host:$httpPort/log").openConnection() as java.net.HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.connectTimeout = 1000
                 conn.readTimeout = 1000

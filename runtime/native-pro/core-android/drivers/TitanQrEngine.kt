@@ -152,6 +152,7 @@ object TitanQrEngine {
                 )
             } catch (_: Throwable) {}
         }
-        Toast.makeText(context, "QR Scanned: $clean", Toast.LENGTH_SHORT).show()
+        TitanDeviceFinder.registerQrEndpoint(clean)
+        Toast.makeText(context, "QR Paired: $clean", Toast.LENGTH_SHORT).show()
     }
 }

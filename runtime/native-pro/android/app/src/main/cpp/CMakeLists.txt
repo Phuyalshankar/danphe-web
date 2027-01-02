@@ -76,3 +76,24 @@ target_link_libraries(danphe_vector
     jnigraphics
     ${log-lib}
 )
+
+# 3. Offline Dolphin-CPP Logic Module (Zero-Network NDK Register Engine)
+set(DOLPHIN_LOGIC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core-cpp/dolphin)
+
+add_library(danphe_dolphin_logic SHARED
+    danphe_dolphin_jni.cpp
+    ${DOLPHIN_LOGIC_DIR}/danphe_logic_entry.cpp
+)
+
+target_include_directories(danphe_dolphin_logic PRIVATE
+    ${DOLPHIN_LOGIC_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core-cpp/relay
+)
+
+target_link_options(danphe_dolphin_logic PRIVATE
+    -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
+)
+
+target_link_libraries(danphe_dolphin_logic
+    ${log-lib}
+)

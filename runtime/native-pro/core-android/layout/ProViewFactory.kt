@@ -33,6 +33,56 @@ class ProViewFactory(private val context: Context) {
 
     fun dp(dpValue: Int): Int = (dpValue * density).toInt()
 
+    // Neutral app-theme fallback surfaces (slate family) for uncoloured components.
+    private val neutralCardBg = Color.rgb(30, 41, 59)       // slate-800
+    private val neutralFieldBg = Color.rgb(15, 23, 42)      // slate-900
+    private val neutralFieldBorder = Color.rgb(71, 85, 105) // slate-600
+    private val neutralFilledBg = Color.rgb(51, 65, 85)     // slate-700
+
+    private fun isContainerOpcode(opcode: Int): Boolean =
+        opcode == 0x36 || opcode == 0x3C || opcode in 0x10..0x1F || opcode == 0x24 || opcode == 0x25 || opcode == 0x26
+
+    private fun isFieldOpcode(opcode: Int): Boolean =
+        opcode == 0x21 || opcode == 0x22 || opcode == 0x43 || opcode == 0x44 ||
+            opcode == 0x46 || opcode == 0x47 || opcode == 0x49 || opcode == 0x4A
+
+    /**
+     * Resolve a 16-bit REG_CSS_DIMENSIONS width value (register-plan/02 §11).
+     * Special codes: 0xFFFE/0xFFFF wrap/match, 0xFFFD screen, 0xFFF0..0xFFF4 fractions.
+     */
+    fun resolveWidthPx(code: Int): Int {
+        val pixels = context.resources.displayMetrics.widthPixels
+        return when (code) {
+            ComponentHeader24.MATCH_PARENT -> ViewGroup.LayoutParams.MATCH_PARENT
+            ComponentHeader24.WRAP_CONTENT -> ViewGroup.LayoutParams.WRAP_CONTENT
+            0xFFFD -> pixels
+            0xFFF0 -> (pixels * 0.5f).toInt()
+            0xFFF1 -> (pixels * 0.333f).toInt()
+            0xFFF2 -> (pixels * 0.666f).toInt()
+            0xFFF3 -> (pixels * 0.25f).toInt()
+            0xFFF4 -> (pixels * 0.75f).toInt()
+            else -> dp(code)
+        }
+    }
+
+    /**
+     * Resolve a 16-bit REG_CSS_DIMENSIONS height value (register-plan/02 §11).
+     */
+    fun resolveHeightPx(code: Int): Int {
+        val pixels = context.resources.displayMetrics.heightPixels
+        return when (code) {
+            ComponentHeader24.MATCH_PARENT -> ViewGroup.LayoutParams.MATCH_PARENT
+            ComponentHeader24.WRAP_CONTENT -> ViewGroup.LayoutParams.WRAP_CONTENT
+            0xFFFD -> pixels
+            0xFFF0 -> (pixels * 0.5f).toInt()
+            0xFFF1 -> (pixels * 0.333f).toInt()
+            0xFFF2 -> (pixels * 0.666f).toInt()
+            0xFFF3 -> (pixels * 0.25f).toInt()
+            0xFFF4 -> (pixels * 0.75f).toInt()
+            else -> dp(code)
+        }
+    }
+
     /**
      * Attach instant ACTION_DOWN visual touch feedback (RippleDrawable + 0.96x press scale)
      * without interfering with ScrollView or OnClickListeners.
@@ -98,17 +148,8 @@ class ProViewFactory(private val context: Context) {
      * Apply exact width, height, padding, margins, flex (weight), and gravity directly from binary integers.
      */
     fun applyGeometryToExisting(view: View, header: ComponentHeader24) {
-        val w = when (header.width) {
-            ComponentHeader24.MATCH_PARENT -> ViewGroup.LayoutParams.MATCH_PARENT
-            ComponentHeader24.WRAP_CONTENT -> ViewGroup.LayoutParams.WRAP_CONTENT
-            else -> dp(header.width)
-        }
-
-        val h = when (header.height) {
-            ComponentHeader24.MATCH_PARENT -> ViewGroup.LayoutParams.MATCH_PARENT
-            ComponentHeader24.WRAP_CONTENT -> ViewGroup.LayoutParams.WRAP_CONTENT
-            else -> dp(header.height)
-        }
+        val w = resolveWidthPx(header.width)
+        val h = resolveHeightPx(header.height)
 
         if (view is FlexWrapLayout) {
             view.itemGapPx = dp(header.gap)
@@ -138,6 +179,12 @@ class ProViewFactory(private val context: Context) {
             if (view is LinearLayout) {
                 view.gravity = if (header.opcode == 0x20 && (g == Gravity.CENTER_HORIZONTAL || g == Gravity.CENTER_VERTICAL)) Gravity.CENTER else g
             }
+            if (header.opcode == 0x20 && view is TextView) {
+                view.gravity = Gravity.CENTER
+            }
+        } else if (header.opcode == 0x20) {
+            if (view is LinearLayout) view.gravity = Gravity.CENTER
+            if (view is TextView) view.gravity = Gravity.CENTER
         }
         val autoLeft = header.marginLeft == 127
         val autoRight = header.marginRight == 127
@@ -176,32 +223,96 @@ class ProViewFactory(private val context: Context) {
         }
         val borderColorId = header.border and 0x1F
 
-        if (header.bgColorId > 0 || header.radius > 0 || borderWidth > 0) {
-            val bgCol = if (header.bgColorId > 0) resolvePaletteColor(header.bgColorId, header.bgShade) else Color.TRANSPARENT
-            val strokeCol = if (borderColorId > 0) resolvePaletteColor(borderColorId, 128) else Color.BLACK
+        val isField = isFieldOpcode(header.opcode)
+        val isCardTag = header.opcode == 0x36
+        // `.card` preset (radius 12 + 1dp border + pad 16) on any container, or <card> tag.
+        // Also accept the same signature when `.border-0` overrode the 1dp border.
+        val hasCardPadding = header.paddingLeft >= 12 && header.paddingRight >= 12 &&
+            header.paddingTop >= 12 && header.paddingBottom >= 12
+        val isCardPreset = isContainerOpcode(header.opcode) && header.radius >= 12 &&
+            (borderWidth > 0 || hasCardPadding)
+        // `.filled` preset without an explicit variant colour (radius 12, no border, no bg).
+        val isFilledPreset = header.opcode == 0x20 && borderWidth == 0 && header.radius == 12
+        val defaultCardSurface = header.bgColorId == 0 && (isCardTag || isCardPreset)
+        val defaultFieldSurface = header.bgColorId == 0 && isField
+        val defaultFilledSurface = header.bgColorId == 0 && isFilledPreset
+
+        val bgCol = when {
+            header.bgColorId > 0 -> resolvePaletteColor(header.bgColorId, header.bgShade)
+            defaultCardSurface -> neutralCardBg
+            defaultFieldSurface -> neutralFieldBg
+            defaultFilledSurface -> neutralFilledBg
+            else -> Color.TRANSPARENT
+        }
+        val strokeWidthDp = when {
+            borderWidth > 0 -> borderWidth
+            isCardTag || defaultFieldSurface -> 1
+            else -> 0
+        }
+        val strokeCol = when {
+            borderColorId > 0 -> resolvePaletteColor(borderColorId, 128)
+            defaultFieldSurface -> neutralFieldBorder
+            strokeWidthDp > 0 -> DolphinThemeEngine.panelBorderColor()
+            else -> Color.TRANSPARENT
+        }
+        val radiusDp = when {
+            header.radius > 0 -> header.radius
+            isCardTag -> 12
+            defaultFieldSurface -> 8
+            defaultFilledSurface -> 12
+            else -> 0
+        }
+
+        if (bgCol != Color.TRANSPARENT || strokeWidthDp > 0 || radiusDp > 0) {
             val drawable = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                if (header.bgColorId > 0) {
+                if (bgCol != Color.TRANSPARENT) {
                     setColor(bgCol)
                 }
-                if (header.radius > 0) {
-                    cornerRadius = dp(header.radius).toFloat()
+                if (radiusDp > 0) {
+                    cornerRadius = dp(radiusDp).toFloat()
                 }
-                if (borderWidth > 0) {
-                    setStroke(dp(borderWidth), strokeCol)
+                if (strokeWidthDp > 0) {
+                    setStroke(dp(strokeWidthDp), strokeCol)
                 }
             }
             view.background = drawable
-            if (header.bgColorId in 1..4 && header.bgShade >= 170) {
+            if (radiusDp > 0 && view is android.widget.ImageView) {
+                val radPx = dp(radiusDp).toFloat()
+                view.outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, outline: android.graphics.Outline) {
+                        val r = if (radiusDp >= 100) minOf(v.width, v.height) / 2f else radPx
+                        outline.setRoundRect(0, 0, v.width, v.height, r)
+                    }
+                }
+                view.clipToOutline = true
+            }
+            val neutralOrigBg = when {
+                defaultCardSurface || defaultFieldSurface || defaultFilledSurface -> bgCol
+                header.bgColorId in 1..4 && header.bgShade >= 170 -> bgCol
+                else -> null
+            }
+            if (neutralOrigBg != null) {
                 DolphinThemeEngine.registerNeutralSurface(
                     view = view,
                     drawable = drawable,
-                    origBgColor = bgCol,
-                    isDeepShade = header.bgShade >= 216,
-                    borderWidthPx = if (borderWidth > 0) dp(borderWidth) else 0,
+                    origBgColor = neutralOrigBg,
+                    isDeepShade = defaultFieldSurface || defaultFilledSurface || header.bgShade >= 216,
+                    borderWidthPx = if (strokeWidthDp > 0) dp(strokeWidthDp) else 0,
                     origBorderColor = strokeCol
                 )
             }
+        }
+
+        // Unstyled form fields / <card> need breathing room inside their default box.
+        if (defaultFieldSurface &&
+            header.paddingLeft == 0 && header.paddingRight == 0 &&
+            header.paddingTop == 0 && header.paddingBottom == 0) {
+            view.setPadding(dp(12), dp(10), dp(12), dp(10))
+        } else if (isCardTag && header.radius == 0 &&
+            header.paddingLeft == 0 && header.paddingRight == 0 &&
+            header.paddingTop == 0 && header.paddingBottom == 0) {
+            view.setPadding(dp(16), dp(16), dp(16), dp(16))
         }
 
         // Flags byte 15: Opacity (bits 7..4) | Elevation (bits 3..0)
@@ -288,7 +399,7 @@ class ProViewFactory(private val context: Context) {
                 shape = GradientDrawable.RECTANGLE
                 if (header.radius > 0) cornerRadius = dp(header.radius).toFloat()
                 if (borderWidth > 0) {
-                    val strokeColor = if (borderColorId > 0) resolvePaletteColor(borderColorId, 128) else Color.BLACK
+                    val strokeColor = if (borderColorId > 0) resolvePaletteColor(borderColorId, 128) else DolphinThemeEngine.panelBorderColor()
                     setStroke(dp(borderWidth), strokeColor)
                 }
             }
@@ -435,6 +546,12 @@ class ProViewFactory(private val context: Context) {
     fun applyMetaTransforms(view: View, meta: ComponentMeta?, header: ComponentHeader24? = null) {
         if (meta == null) return
 
+        // Standalone <flip-card> back face starts hidden until flipped
+        if (meta.action.startsWith("card:editable:")) {
+            view.tag = "danphe_flip_back"
+            view.visibility = View.GONE
+        }
+
         // Border style (byte 41: low nibble 0=solid,1=dashed,2=dotted; high nibble sideMask 1=T,2=R,4=B,8=L)
         if (meta.borderStyle > 0 && header != null) {
             val lineStyle = meta.borderStyle and 0x0F
@@ -443,7 +560,7 @@ class ProViewFactory(private val context: Context) {
             val borderWidth = when (widthCode) { 1 -> 1; 2 -> 2; 3 -> 4; 4 -> 8; else -> 0 }
             val borderColorId = header.border and 0x1F
             if (borderWidth > 0) {
-                val strokeColor = if (borderColorId > 0) resolvePaletteColor(borderColorId, 128) else Color.BLACK
+                val strokeColor = if (borderColorId > 0) resolvePaletteColor(borderColorId, 128) else DolphinThemeEngine.panelBorderColor()
                 if (sideMask in 1..14) {
                     val existing = view.background
                     if (existing is GradientDrawable) existing.setStroke(0, Color.TRANSPARENT)

@@ -418,7 +418,7 @@ class DolphinWebEngine {
             const min = props.min !== undefined ? props.min : 0;
             const max = props.max !== undefined ? props.max : 255;
             const step = props.step !== undefined ? props.step : 1;
-            const action = props.action || '';
+            const action = props.action || props.act || props['data-act'] || '';
             const sKey = props.stateKey || props.statekey || '';
             const curVal = (sKey && stateMap && stateMap[sKey] !== undefined)
                 ? stateMap[sKey]
@@ -443,7 +443,8 @@ class DolphinWebEngine {
                     cleanSvg = cleanSvg.replace('<svg ', '<svg width="100%" height="100%" ');
                 }
                 const webClasses = String(props.className || '').replace(/\s+/g, ' ').trim();
-                const actionAttr = props.action ? `data-action="${this._escapeHTML(props.action)}" tb-on:click="action:${this._escapeHTML(props.action)}"` : '';
+                const effAction = props.action || props.act || props['data-act'];
+                const actionAttr = effAction ? `data-action="${this._escapeHTML(effAction)}" tb-on:click="action:${this._escapeHTML(effAction)}"` : '';
                 return `<div class="${this._escapeHTML(webClasses)}" ${actionAttr} style="display:inline-flex;align-items:center;justify-content:center;${this._escapeHTML(inlineStyle)}">${cleanSvg}</div>`;
             } else if (props.d || (svgContent && typeof svgContent === 'string' && !svgContent.startsWith('<svg') && svgContent.length > 5)) {
                 const pathD = props.d || svgContent;
@@ -453,7 +454,8 @@ class DolphinWebEngine {
                 const fill = props.fill || 'none';
                 const cleanSvg = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="100%" fill="${fill}" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${pathD}"/></svg>`;
                 const webClasses = String(props.className || '').replace(/\s+/g, ' ').trim();
-                const actionAttr = props.action ? `data-action="${this._escapeHTML(props.action)}" tb-on:click="action:${this._escapeHTML(props.action)}"` : '';
+                const effAction = props.action || props.act || props['data-act'];
+                const actionAttr = effAction ? `data-action="${this._escapeHTML(effAction)}" tb-on:click="action:${this._escapeHTML(effAction)}"` : '';
                 return `<div class="${this._escapeHTML(webClasses)}" ${actionAttr} style="display:inline-flex;align-items:center;justify-content:center;${this._escapeHTML(inlineStyle)}">${cleanSvg}</div>`;
             }
         }
@@ -482,7 +484,10 @@ class DolphinWebEngine {
             }
         }
 
-        const rawTx = props.tx !== undefined ? props.tx : (props.action || props['data-tx']);
+        // `act` is the official directive attribute (register-plan/12); legacy
+        // `action` remains an accepted alias. Both must render identically.
+        const effAction = props.action || props.act || props['data-act'];
+        const rawTx = props.tx !== undefined ? props.tx : (effAction || props['data-tx']);
         const rawTxBase = (rawTx && typeof rawTx === 'object')
             ? (rawTx._baseReg !== undefined ? rawTx._baseReg : (rawTx._fields ? rawTx.reg : undefined))
             : undefined;
@@ -515,9 +520,9 @@ class DolphinWebEngine {
             }
 
             let finalAction = busAction;
-            if (props.action && String(props.action) !== String(txVal) && String(props.action) !== busAction) {
-                const loweredAct = lowerAction(String(props.action), { strict: false });
-                const actPart = loweredAct.lowered ? loweredAct.action : String(props.action);
+            if (effAction && String(effAction) !== String(txVal) && String(effAction) !== busAction) {
+                const loweredAct = lowerAction(String(effAction), { strict: false });
+                const actPart = loweredAct.lowered ? loweredAct.action : String(effAction);
                 if (actPart !== busAction) finalAction = `${busAction};${actPart}`;
             }
 

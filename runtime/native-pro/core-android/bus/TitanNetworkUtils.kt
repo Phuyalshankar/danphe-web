@@ -109,4 +109,12 @@ object TitanNetworkUtils {
         } catch (_: Exception) {}
         return defaultPort
     }
+
+    /**
+     * Resolve dev HTTP dashboard/log/API port matching hotpatch_port.txt - 1 (default 9090).
+     */
+    fun getHttpPort(context: Context, defaultPort: Int = 9090): Int {
+        val hp = getHotpatchPort(context, defaultPort + 1)
+        return if (hp > 1) hp - 1 else defaultPort
+    }
 }

@@ -44,6 +44,7 @@ class NativeDataTableView(context: Context) : LinearLayout(context), BulkSelecti
     private var searchQuery = ""
     private var activeFilter = ""
     private var lastRawFilter = ""
+    private var isCardsMode = false
     private val subBag = PanelSpecParser.SubBag()
 
     private val searchInput: EditText
@@ -152,11 +153,13 @@ class NativeDataTableView(context: Context) : LinearLayout(context), BulkSelecti
             ))
         }
         cols = parsedCols
+        isCardsMode = kv["var"]?.trim()?.lowercase() == "cards"
         val defSort = kv["sort"] ?: ""
         sortColIndex = cols.indexOfFirst { it.key == defSort }
 
         buildFilterChips(kv["flt"] ?: "")
-        buildHeaderRow()
+        headerRow.visibility = if (isCardsMode) View.GONE else View.VISIBLE
+        if (!isCardsMode) buildHeaderRow()
         setRowsEncoded(kv["rows"] ?: "")
 
         if (rxReg > 0) {
@@ -368,23 +371,31 @@ class NativeDataTableView(context: Context) : LinearLayout(context), BulkSelecti
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val row = LinearLayout(parent.context).apply {
-                orientation = HORIZONTAL
-                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                orientation = if (isCardsMode) VERTICAL else HORIZONTAL
+                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    if (isCardsMode) {
+                        topMargin = dp(4)
+                        bottomMargin = dp(6)
+                    }
+                }
                 minimumHeight = dp(44)
-                setPadding(dp(4), dp(4), dp(4), dp(4))
+                val p = if (isCardsMode) dp(12) else dp(4)
+                setPadding(p, p, p, p)
             }
             val cellCount = if (cols.isNotEmpty()) cols.size else 3
             val cells = ArrayList<TextView>(cellCount)
             for (c in 0 until cellCount) {
                 val tv = TextView(parent.context).apply {
                     setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    gravity = (if (cols.getOrNull(c)?.align == "right") Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
-                    setPadding(dp(6), dp(4), dp(6), dp(4))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isCardsMode && c == 0) 15f else if (isCardsMode) 13f else 12f)
+                    if (isCardsMode && c == 0) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    gravity = if (isCardsMode) Gravity.START else (if (cols.getOrNull(c)?.align == "right") Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
+                    setPadding(dp(6), dp(2), dp(6), dp(2))
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                 }
-                row.addView(tv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                val lp = if (isCardsMode) LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT) else LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                row.addView(tv, lp)
                 cells.add(tv)
             }
             return VH(row, cells)
@@ -397,7 +408,15 @@ class NativeDataTableView(context: Context) : LinearLayout(context), BulkSelecti
             val rowData = entry.cells
             val evenBg = org.danphe.nativepro.layout.DolphinThemeEngine.panelBgColor()
             val oddBg = org.danphe.nativepro.layout.DolphinThemeEngine.panelAltRowBgColor()
-            holder.rowLayout.setBackgroundColor(if (position % 2 == 0) evenBg else oddBg)
+            if (isCardsMode) {
+                holder.rowLayout.background = GradientDrawable().apply {
+                    setColor(org.danphe.nativepro.layout.DolphinThemeEngine.panelNestedBgColor())
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), org.danphe.nativepro.layout.DolphinThemeEngine.panelBorderColor())
+                }
+            } else {
+                holder.rowLayout.setBackgroundColor(if (position % 2 == 0) evenBg else oddBg)
+            }
             val selected = BulkSelectionManager.isSelected(position)
             holder.rowLayout.alpha = if (selected) 0.90f else 1.0f
             BulkSelectionManager.applySelectionTick(holder.rowLayout, selected)
@@ -427,7 +446,8 @@ class NativeDataTableView(context: Context) : LinearLayout(context), BulkSelecti
             }
             holder.cells.forEachIndexed { idx, tv ->
                 val txt = rowData.getOrNull(idx) ?: ""
-                tv.text = txt
+                val colLabel = cols.getOrNull(idx)?.label.orEmpty()
+                tv.text = if (isCardsMode && idx > 0 && colLabel.isNotEmpty()) "$colLabel: $txt" else txt
                 if (cols.getOrNull(idx)?.pill == true && txt.isNotEmpty()) {
                     val lower = txt.lowercase()
                     val pillColor = when {

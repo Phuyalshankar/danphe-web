@@ -24,12 +24,15 @@ object TitanUniversalBridge {
         }
 
         TitanBus.rx(RegSymbols.REG_CLIPBOARD, 0) { cmd ->
-            val cm = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@rx
-            if (cmd == 1) {
-                cm.setPrimaryClip(ClipData.newPlainText("Danphe", lastClipText))
-            } else if (cmd == 2) {
-                val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(appCtx)?.toString() ?: ""
-                TitanBus.txString(RegSymbols.REG_CLIPBOARD, 1, clip)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                val cm = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@post
+                if (cmd == 1) {
+                    cm.setPrimaryClip(ClipData.newPlainText("Danphe", lastClipText))
+                    android.widget.Toast.makeText(appCtx, "📋 Copied!", android.widget.Toast.LENGTH_SHORT).show()
+                } else if (cmd == 2) {
+                    val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(appCtx)?.toString() ?: ""
+                    TitanBus.txString(RegSymbols.REG_CLIPBOARD, 1, clip)
+                }
             }
         }
     }

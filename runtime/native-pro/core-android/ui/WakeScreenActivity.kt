@@ -57,8 +57,8 @@ class WakeScreenActivity : Activity() {
             try {
                 val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                 km?.requestDismissKeyguard(this, null)
-            } catch (t: Throwable) {
-                SisoRingTracer.record("WAKE", 0, 0, "keyguard_fail", "WakeScreen")
+            } catch (_: Exception) {
+                try { SisoRingTracer.record("WAKE", 0, 0, "keyguard_fail", "WakeScreen") } catch (_: Exception) {}
             }
         }
 
@@ -70,7 +70,7 @@ class WakeScreenActivity : Activity() {
         setContentView(buildView(source, title, body))
 
         TitanBus.tx(RegSymbols.REG_WAKE_STATUS, 0, 1, "WakeScreen")
-        SisoRingTracer.record("WAKE", 0, 0, "screen_on", "WakeScreen")
+        try { SisoRingTracer.record("WAKE", 0, 0, "screen_on", "WakeScreen") } catch (_: Exception) {}
         main.postDelayed(close, 8000L)
     }
 
@@ -113,11 +113,21 @@ class WakeScreenActivity : Activity() {
         super.onNewIntent(intent)
         if (intent != null) {
             setIntent(intent)
+            if (intent.getBooleanExtra(TitanWakeService.EXTRA_UNLOCK, false)) {
+                try {
+                    val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                    km?.requestDismissKeyguard(this, null)
+                } catch (_: Exception) {
+                    try { SisoRingTracer.record("WAKE", 0, 0, "keyguard_fail", "WakeScreen") } catch (_: Exception) {}
+                }
+            }
             val source = intent.getIntExtra(TitanWakeService.EXTRA_SOURCE, WakePolicy.SOURCE_SISO)
             val title = intent.getStringExtra(TitanWakeService.EXTRA_TITLE)
                 ?: WakePolicy.defaultTitle(source)
             val body = intent.getStringExtra(TitanWakeService.EXTRA_BODY) ?: ""
             setContentView(buildView(source, title, body))
+            main.removeCallbacks(close)
+            main.postDelayed(close, 8000L)
         }
     }
 

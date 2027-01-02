@@ -129,6 +129,7 @@ class HttpDriver(private val context: Context) {
     private val sisoTcpEnabled: Boolean by lazy { readAssetText("siso_tcp_enabled.txt").trim() == "1" }
     private val sisoTcpProto: String by lazy { readAssetText("siso_tcp_proto.txt").trim().ifEmpty { "v2-binary" } }
     private val notifDriver: NotificationDriver by lazy { NotificationDriver(context) }
+    private val serialHttpDriver: TitanSerialHttpDriver by lazy { TitanSerialHttpDriver(context) }
     private var pendingUrl: String? = null
     private var pendingPayload: String? = null
 
@@ -154,9 +155,11 @@ class HttpDriver(private val context: Context) {
                 4 -> pendingUrl?.let { delete(it) }
             }
         }
+        serialHttpDriver.initialize()
     }
 
     fun stop() {
+        serialHttpDriver.stop()
         PushNotificationBridge.stop()
         org.danphe.nativepro.bus.SisoV2BinaryClient.close()
         try {
@@ -294,11 +297,14 @@ class HttpDriver(private val context: Context) {
         } else if (!trimmed.startsWith("/")) {
             trimmed
         } else {
+            val fromActiveDev = TitanBus.getLastString(RegSymbols.REG_DEV_DEVICES, 1)?.trim()?.trimEnd('/')
             val fromApiBase = try {
                 val apiBase = context.assets.open("api_base.txt").bufferedReader().use { it.readText().trim() }.trimEnd('/')
                 if (apiBase.isNotEmpty()) "$apiBase$trimmed" else null
             } catch (_: Exception) { null }
-            if (fromApiBase != null) {
+            if (!fromActiveDev.isNullOrEmpty() && (fromActiveDev.startsWith("http://") || fromActiveDev.startsWith("https://"))) {
+                "$fromActiveDev$trimmed"
+            } else if (fromApiBase != null) {
                 fromApiBase
             } else {
                 val host = org.danphe.nativepro.bus.TitanNetworkUtils.getHostIps(context).firstOrNull() ?: "127.0.0.1"
