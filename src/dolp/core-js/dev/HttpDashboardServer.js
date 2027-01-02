@@ -12,6 +12,7 @@ const path = require('path');
 const { renderDashboardHtml } = require('./DashboardTemplate');
 const { getMainIp, getLocalIps } = require('./NetworkUtils');
 const { JsxHttpPageServer } = require('./JsxHttpPageServer');
+const { GallerySyncServer } = require('./GallerySyncServer');
 
 class HttpDashboardServer {
     /**
@@ -29,6 +30,10 @@ class HttpDashboardServer {
         this.entryFile = options.entryFile || null;
         this.repoRoot = options.repoRoot || null;
         this.jsxHttpServer = new JsxHttpPageServer({ entryFile: this.entryFile });
+        const galleryProjDir = this.entryFile ? path.dirname(path.resolve(this.entryFile)) : process.cwd();
+        this.gallerySync = new GallerySyncServer({
+            storageDir: path.join(galleryProjDir, 'titan_disk', 'gallery')
+        });
         this._flipStorePromise = null;
     }
 
@@ -328,15 +333,19 @@ class HttpDashboardServer {
                     res.writeHead(404, { 'Content-Type': 'text/plain' });
                     res.end('Asset Not Found');
                 }
+            } else if (urlPath === '/gallery' || urlPath.startsWith('/gallery/')) {
+                this.gallerySync.handleHttp(req, res, urlPath);
             } else if (!this.jsxHttpServer.handleRequest(urlPath, req.url, res)) {
                 res.writeHead(404, { 'Content-Type': 'text/plain' });
                 res.end('Not Found');
             }
         });
 
+        this.gallerySync.startTcp();
         this.server.listen(this.port, () => {
             const mainIp = getMainIp();
             console.log(`🌐 [HTTP Dashboard] Live developer dashboard available at http://${mainIp}:${this.port} (or http://localhost:${this.port})`);
+            console.log(`🖼️  [Titan-Gallery Sync] Web upload page at http://${mainIp}:${this.port}/gallery (phones sync via LAN p2p_ch3)`);
             console.log(`🗄️  [TitanDB Console] Live database admin available at http://${mainIp}:${this.port}/db (or http://localhost:${this.port}/db)`);
             if (callback) callback();
         });
@@ -383,6 +392,7 @@ class HttpDashboardServer {
     }
 
     stop(callback) {
+        if (this.gallerySync) this.gallerySync.close();
         if (this.server) {
             this.server.close(callback);
         } else if (callback) {

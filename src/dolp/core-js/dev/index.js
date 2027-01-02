@@ -14,6 +14,7 @@ const { TitanBusWatcher } = require('./TitanBusWatcher');
 const { UdpDeviceFinder } = require('./UdpDeviceFinder');
 const { TelemetryBridge } = require('./TelemetryBridge');
 const FileWatcher = require('./FileWatcher');
+const { GallerySyncServer } = require('./GallerySyncServer');
 
 class DanpheDevHub {
     /**
@@ -127,5 +128,6 @@ module.exports = {
     TcpRegisterHighway,
     HotpatchEngine,
     TitanBusWatcher,
-    FileWatcher
+    FileWatcher,
+    GallerySyncServer
 };
